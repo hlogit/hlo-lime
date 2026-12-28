@@ -56,6 +56,7 @@ public class SetupImBackupRunnable implements Runnable {
             e.printStackTrace();
         }
 
+        mFragment.refreshBackupPathTextOnUi();
         DBServer.showNotificationMessage(mFragment.getResources().getString(R.string.l3_initial_backup_end));
         mHandler.cancelProgress();
     }

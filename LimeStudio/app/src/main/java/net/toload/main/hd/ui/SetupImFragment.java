@@ -29,9 +29,14 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.ProgressDialog;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.UriPermission;
+import android.provider.DocumentsContract;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
@@ -121,6 +126,7 @@ public class SetupImFragment extends Fragment {
     List<Im> imlist;
 
     TextView txtVersion;
+    TextView txtBackupPath;
 
     // Vpon
     //private RelativeLayout adBannerLayout;
@@ -160,6 +166,7 @@ public class SetupImFragment extends Fragment {
     public void onResume() {
         super.onResume();
         initialbutton();
+        updateBackupPathText();
     }
 
     public void showProgress(boolean spinnerStyle, String message) {
@@ -241,10 +248,36 @@ public class SetupImFragment extends Fragment {
             }
         });
 
+        // Lu V25.7: the path line (incl. file name, wraps if long)
+        // is display only; below it two buttons -- change the
+        // backup folder, and copy the latest backup file name.
+        txtBackupPath = (TextView) rootView.findViewById(R.id.txtBackupPath);
+        Button btnChangeBackupPath =
+                (Button) rootView.findViewById(R.id.btnChangeBackupPath);
+        if (btnChangeBackupPath != null) {
+            btnChangeBackupPath.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    launchBackupFilePicker();
+                }
+            });
+        }
+        Button btnCopyBackupFileName =
+                (Button) rootView.findViewById(R.id.btnCopyBackupFileName);
+        if (btnCopyBackupFileName != null) {
+            btnCopyBackupFileName.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    copyBackupFileName();
+                }
+            });
+        }
+        updateBackupPathText();
+
         PackageInfo pInfo;
         try {
             pInfo = getActivity().getPackageManager().getPackageInfo(getActivity().getPackageName(), 0);
-            String versionstr = "v" + pInfo.versionName + " - " + pInfo.versionCode;
+            String versionstr = pInfo.versionName + "-" + pInfo.versionCode; // Lu V25.8: HLO_LIME V25.8-258, no leading v
             txtVersion = (TextView) rootView.findViewById(R.id.txtVersion);
             txtVersion.setText(versionstr);
         } catch (PackageManager.NameNotFoundException e) {
@@ -426,7 +459,8 @@ public class SetupImFragment extends Fragment {
             restorethread.start();
         } else if (requestCode == BACKUP_FILE_REQUEST_CODE) {
             Uri treeUri = data.getData();
-            if (data != null) {
+            if (data != null && treeUri != null) {
+                rememberBackupFolder(treeUri, data.getFlags());
                 backupthread = new Thread(new SetupImBackupRunnable(this, handler, treeUri));
                 backupthread.start();
             }
@@ -471,6 +505,126 @@ public class SetupImFragment extends Fragment {
     }
 
 
+    // ---- Lu V25.5: remembered local-backup folder ----
+    // Stored in a separate prefs file ("lu_backup") so it is NOT
+    // carried inside the backup zip to a new phone (path would be wrong
+    // there). The folder permission is persisted, so later backups
+    // do not need to ask again.
+    private SharedPreferences backupPrefs() {
+        return getActivity().getSharedPreferences("lu_backup", Context.MODE_PRIVATE);
+    }
+
+    private Uri savedBackupFolderUri() {
+        try {
+            String v = backupPrefs().getString("backup_tree_uri", null);
+            return v == null ? null : Uri.parse(v);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private boolean hasPersistedWritePermission(Uri uri) {
+        try {
+            for (UriPermission p : getActivity().getContentResolver()
+                    .getPersistedUriPermissions()) {
+                if (p.getUri().equals(uri) && p.isWritePermission()) return true;
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    private void rememberBackupFolder(Uri treeUri, int intentFlags) {
+        try {
+            int take = intentFlags & (Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            if (take != 0) {
+                getActivity().getContentResolver()
+                        .takePersistableUriPermission(treeUri, take);
+            }
+        } catch (Exception ignored) {
+        }
+        backupPrefs().edit()
+                .putString("backup_tree_uri", treeUri.toString())
+                .putString("backup_display_path", displayPathFromTreeUri(treeUri))
+                .commit();
+        updateBackupPathText();
+    }
+
+    // Turn a SAF tree Uri into a human path, e.g.
+    // primary:Download -> /storage/emulated/0/Download
+    static String displayPathFromTreeUri(Uri treeUri) {
+        try {
+            String docId = DocumentsContract.getTreeDocumentId(treeUri);
+            if (docId != null) {
+                String[] split = docId.split(":", 2);
+                String volume = split[0];
+                String rel = split.length > 1 ? split[1] : "";
+                String root = "primary".equals(volume)
+                        ? "/storage/emulated/0" : "/storage/" + volume;
+                return rel == null || rel.isEmpty() ? root : root + "/" + rel;
+            }
+        } catch (Exception ignored) {
+        }
+        return Uri.decode(treeUri.toString());
+    }
+
+    // Lu V25.7: copy the most recent backup file name (name only,
+    // not the whole path -- the path line above already shows it).
+    private void copyBackupFileName() {
+        String name = backupPrefs().getString("last_backup_file_name", null);
+        if (name == null || name.isEmpty()) {
+            Toast.makeText(getActivity(),
+                    "還沒有備份檔，先按「本地備份」備份一次",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            ClipboardManager cm = (ClipboardManager) getActivity()
+                    .getSystemService(Context.CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(ClipData.newPlainText("HLO_LIME backup file name", name));
+            Toast.makeText(getActivity(), "已複製檔名：" + name,
+                    Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(getActivity(), name, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    public void refreshBackupPathTextOnUi() {
+        try {
+            if (getActivity() != null) {
+                getActivity().runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        updateBackupPathText();
+                    }
+                });
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    public void updateBackupPathText() {
+        if (txtBackupPath == null || getActivity() == null) return;
+        String path = backupPrefs().getString("backup_display_path", null);
+        if (path == null || path.isEmpty()) {
+            txtBackupPath.setText("本地備份位置：尚未選擇"
+                    + "（第一次按「本地備份」時選資料夾，之後就固定備份到那裡）");
+        } else {
+            String name = backupPrefs().getString("last_backup_file_name", null);
+            if (name == null || name.isEmpty()) {
+                txtBackupPath.setText("本地備份位置：" + path
+                        + "/HLO_LIME_YYYYMMDDHHMM_backup.zip"
+                        + "（每次備份產生一個新檔、不覆蓋舊的）");
+            } else {
+                // Full path incl. file name; wraps to the next line
+                // by itself when too long.
+                txtBackupPath.setText("本地備份位置：" + path + "/" + name
+                        + "（最近一次備份）");
+            }
+        }
+    }
+
     public void backupLocalDrive() {
         initialThreadTask(Lime.BACKUP, Lime.LOCAL);
     }
@@ -487,9 +641,16 @@ public class SetupImFragment extends Fragment {
             if (backupthread != null && backupthread.isAlive()) {
                 handler.removeCallbacks(backupthread);
             }
-            //backupthread = new Thread(new SetupImBackupRunnable(this, handler, type));
-            //backupthread.start();
-            launchBackupFilePicker();
+            // Lu V25.5: first backup asks for a folder and remembers
+            // it; later backups go straight to that same folder
+            // (shown in txtBackupPath; 修改備份路徑 button changes it).
+            Uri saved = savedBackupFolderUri();
+            if (saved != null && hasPersistedWritePermission(saved)) {
+                backupthread = new Thread(new SetupImBackupRunnable(this, handler, saved));
+                backupthread.start();
+            } else {
+                launchBackupFilePicker();
+            }
         } else if (action.equals(Lime.RESTORE)) {
             if (restorethread != null && restorethread.isAlive()) {
                 handler.removeCallbacks(restorethread);

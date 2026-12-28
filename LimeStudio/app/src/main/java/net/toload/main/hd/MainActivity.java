@@ -177,7 +177,7 @@ public class MainActivity extends AppCompatActivity
         PackageInfo pInfo;
         try {
             pInfo = getPackageManager().getPackageInfo(getPackageName(), 0);
-            versionstr = "v" + pInfo.versionName + " - " + pInfo.versionCode;
+            versionstr = pInfo.versionName + "-" + pInfo.versionCode; // Lu V25.8: HLO_LIME V25.8-258, no leading v
         } catch (PackageManager.NameNotFoundException e) {
             e.printStackTrace();
         }

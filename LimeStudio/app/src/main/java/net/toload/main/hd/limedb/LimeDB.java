@@ -37,6 +37,7 @@ import android.util.Pair;
 import android.util.SparseArray;
 import android.widget.Toast;
 
+import net.toload.main.hd.CrashLog;
 import net.toload.main.hd.Lime;
 import net.toload.main.hd.data.ChineseSymbol;
 import net.toload.main.hd.data.Im;
@@ -3194,32 +3195,46 @@ public class LimeDB extends LimeSQLiteOpenHelper {
                             int source_score = 0, source_basescore = 0;
                             String code = null, word = null;
                             if (isCinFormat) {
-                                if (line.contains("\t")) {
+                                // Lu V25.5: .cin rows are aligned with
+                                // MULTIPLE spaces (e.g. "ix      \u6211").
+                                // split(" ") made [1] an empty string, so
+                                // every row was skipped and 0 mappings
+                                // were imported while the name still
+                                // showed. Split on any run of whitespace
+                                // (spaces or tabs) instead.
+                                String trimmedLine = line.trim();
+                                String[] cinParts = trimmedLine.split("\\s+");
+                                if (cinParts.length < 2) {
+                                    continue;
+                                }
+                                code = cinParts[0];
+                                if (code.startsWith("%")) {
+                                    // %cname etc.: keep the whole rest
+                                    // (e.g. "%cname \u5618\u8766\u7c737" -> "\u5618\u8766\u7c737",
+                                    // not just the first word).
+                                    word = trimmedLine.substring(code.length()).trim();
+                                } else {
+                                    word = cinParts[1];
                                     try {
-                                        code = line.split("\t")[0];
-                                        word = line.split("\t")[1];
-                                    } catch (Exception e) {
-                                        continue;
-                                    }
-                                    try {
-                                        // Simply ignore error and try to load score and basescore values
-                                        source_score = Integer.parseInt(line.split("\t")[2]);
-                                        source_basescore = Integer.parseInt(line.split("\t")[3]);
+                                        source_score = Integer.parseInt(cinParts[2]);
+                                        source_basescore = Integer.parseInt(cinParts[3]);
                                     } catch (Exception ignored) {
                                     }
-                                } else if (line.contains(" ")) {
-                                    try {
-                                        code = line.split(" ")[0];
-                                        word = line.split(" ")[1];
-                                    } catch (Exception e) {
-                                        continue;
-                                    }
-                                    try {
-                                        // Simply ignore error and try to load score and basescore values
-                                        source_score = Integer.parseInt(line.split(" ")[2]);
-                                        source_basescore = Integer.parseInt(line.split(" ")[3]);
-                                    } catch (Exception ignored) {
-                                    }
+                                }
+                            } else if (delimiter_symbol.equals(" ")
+                                    || delimiter_symbol.equals("\t")) {
+                                // Same multi-whitespace issue for
+                                // space/tab-delimited .lime files.
+                                String[] parts = line.trim().split("\\s+");
+                                if (parts.length < 2) {
+                                    continue;
+                                }
+                                code = parts[0];
+                                word = parts[1];
+                                try {
+                                    source_score = Integer.parseInt(parts[2]);
+                                    source_basescore = Integer.parseInt(parts[3]);
+                                } catch (Exception ignored) {
                                 }
                             } else {
                                 if (delimiter_symbol.equals("|")) {
@@ -3404,6 +3419,14 @@ public class LimeDB extends LimeSQLiteOpenHelper {
                         setImInfo(table, "name", imname);
                     }
                     setImInfo(table, "amount", String.valueOf(count));
+                    // Lu V25.5: import used to fail silently (count=0
+                    // with the name still showing). Always log result.
+                    CrashLog.write("IMPORT table=" + table
+                            + " file=" + filename.getName()
+                            + " cin=" + isCinFormat
+                            + " count=" + count
+                            + " imname=" + imname
+                            + (count == 0 ? " WARNING_ZERO_IMPORTED" : ""));
                     setImInfo(table, "import", new Date().toString()); //Jeremy '12,4,21 toLocaleString() is deprecated
 
                     if (DEBUG)

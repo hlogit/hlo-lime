@@ -176,6 +176,52 @@
             </TableRow>
 
         </TableLayout>
+        <!-- Lu V25.7: backup path (incl. file name, wraps if long),
+             then two buttons: change folder / copy file name -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textAppearance="?android:attr/textAppearanceMedium"
+            android:text="本地備份位置：尚未選擇"
+            android:textIsSelectable="true"
+            android:paddingLeft="10dp"
+            android:paddingRight="10dp"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:id="@+id/txtBackupPath" />
+        <TableLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <TableRow
+                android:layout_width="fill_parent"
+                android:layout_height="fill_parent"
+                android:layout_marginBottom="5dp">
+
+                <Button
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:text="修改備份路徑"
+                    android:id="@+id/btnChangeBackupPath"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_weight="1"
+                    android:padding="5dp"
+                    android:layout_marginRight="10dp"
+                    android:layout_marginLeft="10dp" />
+
+                <Button
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:text="複製檔名"
+                    android:id="@+id/btnCopyBackupFileName"
+                    android:layout_weight="1"
+                    android:padding="5dp"
+                    android:layout_marginLeft="10dp"
+                    android:layout_marginRight="10dp" />
+
+            </TableRow>
+
+        </TableLayout>
         <Space
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

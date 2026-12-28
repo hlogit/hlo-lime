@@ -215,9 +215,26 @@ public class  DBServer {
 			}
 			zos.close();
 			DocumentFile pickedDir = DocumentFile.fromTreeUri(ctx, uri);
-			DocumentFile backupFile = pickedDir.createFile("application/zip", "backup.zip");
+			// Lu V25.6: every local backup is a new timestamped file,
+			// HLO_LIME_YYYYMMDDHHMM_backup.zip, so it is not confused
+			// with the original Sweet LIME backup.zip and old backups
+			// are kept (each is only ~0.7MB).
+			String backupName = "HLO_LIME_"
+					+ new java.text.SimpleDateFormat("yyyyMMddHHmm",
+							java.util.Locale.US).format(new java.util.Date())
+					+ "_backup.zip";
+			DocumentFile backupFile = pickedDir.createFile("application/zip", backupName);
+			try {
+				ctx.getSharedPreferences("lu_backup", Context.MODE_PRIVATE).edit()
+						.putString("last_backup_file_name",
+								backupFile.getName() != null ? backupFile.getName() : backupName)
+						.commit();
+			} catch (Exception ignored) {
+			}
 			FileInputStream fis = new FileInputStream(zipFile);
-			OutputStream fos = ctx.getContentResolver().openOutputStream(backupFile.getUri());
+			OutputStream fos = ctx.getContentResolver().openOutputStream(backupFile.getUri(), "wt");
+			CrashLog.write("BACKUP uri=" + backupFile.getUri()
+					+ " name=" + backupFile.getName());
 			copyFile(fis, fos); fis.close(); if (fos != null) fos.close();
 			zipFile.delete();
 		} catch (Exception e) {
