@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Keyboard xmlns:limehd="http://schemas.android.com/apk/res-auto" limehd:keyWidth="12%p" limehd:horizontalGap="0px" limehd:verticalGap="0px" limehd:keyHeight="@dimen/key_height">
+<Row limehd:rowEdgeFlags="top|bottom"><Key limehd:codes="-203" limehd:keyLabel="@" limehd:keyEdgeFlags="left|right"/></Row></Keyboard>
