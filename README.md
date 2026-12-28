@@ -7,7 +7,7 @@
 - Fork 自 **plateaukao/sweetlime**（Sweet LIME）：https://github.com/plateaukao/sweetlime
 - 修改起點為原版 **7.0.2**。Sweet LIME 本身是 LIME 的 fork。
 - 授權沿用原專案 GPL，詳見 `LICENSE`。
-- 套件名 `info.plateaukao.sweetlime.lu`，可與原版同時安裝。名稱「HLO版萊姆輸入法」，圖示為黃色檸檬、白邊、綠色「嘸」。
+- 套件名 `info.plateaukao.sweetlime.lu`，可與原版sweet lime同時安裝。新版名稱「HLO版萊姆輸入法」，圖示為黃色檸檬、白邊、綠色「嘸」。
 
 ## 下載與安裝
 
