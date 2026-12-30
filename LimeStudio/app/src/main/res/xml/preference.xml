@@ -28,6 +28,22 @@
     android:key="lime_preference"
     android:summary="LIME Preference Configuration"
     android:title="LIME Preference">
+    <!-- Lu V25.9: Lu's custom strings at the very top (outer layer),
+         not buried in the IM category. -->
+    <PreferenceCategory xmlns:android="http://schemas.android.com/apk/res/android"
+        android:key="lu_custom"
+        android:summary=""
+        android:title="HLO自訂">
+        <Preference
+            android:key="lu_bottom_row"
+            android:summary="@string/lu_bottom_row_summary"
+            android:title="@string/lu_bottom_row_title" />
+        <Preference
+            android:key="lu_related_chains"
+            android:summary="@string/lu_related_chains_summary"
+            android:title="@string/lu_related_chains_title" />
+    </PreferenceCategory>
+
     <PreferenceCategory xmlns:android="http://schemas.android.com/apk/res/android"
         android:key="lime_keyboard"
         android:summary=""
@@ -189,14 +205,6 @@
             android:key="smart_chinese_input"
             android:summary="@string/preference_smart_chinese_input_message"
             android:title="@string/preference_smart_chinese_input" />
-
-        <!-- Lu V22: plain Preference (not EditTextPreference) so only the
-             two-box editor opens; the old single-box dialog must not appear. -->
-        <Preference
-            android:key="lu_related_chains"
-            android:summary="@string/lu_related_chains_summary"
-            android:title="@string/lu_related_chains_title" />
-
 
         <CheckBoxPreference
             android:defaultValue="false"

@@ -53,6 +53,42 @@
             android:id="@+id/txtVersion"
             android:layout_gravity="right" />
 
+        <!-- Lu V25.9: custom-string editors on the outer (first) screen,
+             above everything, so they are not buried in settings. -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textAppearance="?android:attr/textAppearanceLarge"
+            android:text="HLO自訂"
+            android:id="@+id/txtLuCustom" />
+        <TableLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+            <TableRow
+                android:layout_width="fill_parent"
+                android:layout_height="fill_parent"
+                android:layout_marginBottom="5dp">
+                <Button
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:text="底排長按自訂"
+                    android:id="@+id/btnLuBottomRow"
+                    android:layout_weight="1"
+                    android:padding="5dp"
+                    android:layout_marginRight="10dp"
+                    android:layout_marginLeft="10dp" />
+                <Button
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:text="關聯字串自訂"
+                    android:id="@+id/btnLuRelated"
+                    android:layout_weight="1"
+                    android:padding="5dp"
+                    android:layout_marginLeft="10dp"
+                    android:layout_marginRight="10dp" />
+            </TableRow>
+        </TableLayout>
+
     <LinearLayout
         android:orientation="vertical"
         android:layout_width="fill_parent"

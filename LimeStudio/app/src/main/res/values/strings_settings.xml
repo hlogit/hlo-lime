@@ -708,6 +708,8 @@
 
 
     <string name="keyboard_themes">鍵盤樣式</string>
+    <string name="lu_bottom_row_title">底排長按自訂（z x c v b n m）</string>
+    <string name="lu_bottom_row_summary">每鍵一框，長按該鍵直接輸出框裡整串（例如 m 填信箱）；有填的鍵顯示小點</string>
     <string name="lu_related_chains_title">關聯字串</string>
     <string name="lu_related_chains_summary">開始字＋後面整串，可新增多組；打開始字後候選列顯示整串，點一下全上</string>
     <string name="lu_related_chains_message">左框填開始字，右框填後面整串。例：開始字「海」、後面「峽兩岸」，打出「海」後候選列顯示「峽兩岸」，點一下整串上屏。可新增多組。</string>

@@ -51,7 +51,7 @@ import java.util.Locale;
  *  (5) failures are retried once with a fresh Uri lookup instead of
  *  being silently swallowed. Never throws. */
 public final class CrashLog {
-    public static final String VERSION = "HLO V25.8";
+    public static final String VERSION = "HLO V25.10";
     private static final String LOG_NAME = "lime-log.txt";
     private static final String PREFS_URI_KEY = "log_uri_lime_log_txt";
     private static Context appContext;

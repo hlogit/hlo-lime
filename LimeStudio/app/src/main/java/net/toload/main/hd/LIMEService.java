@@ -114,6 +114,10 @@ public class LIMEService extends InputMethodService implements
     private static final boolean DEBUG = false;
     private static final String TAG = "LIMEService";
     private SpeechRecognizer mSpeechRecognizer;
+    // Lu V25.9: recognizer beeps (ding) at every segment restart.
+    // Mute notification/system/music streams for the whole long-listen
+    // session and restore on stop; keyboard display is untouched.
+    private boolean mVoiceStreamsMuted = false;
     private PopupWindow mVoicePopup;
     private TextView mVoiceText;
     // V25.4 long-listen voice session (like Muse): keep listening across
@@ -2082,7 +2086,31 @@ public class LIMEService extends InputMethodService implements
                 && (primaryCode == LIMEBaseKeyboard.KEYCODE_SHIFT)) {
             mEnglishFlagShift = true;
         }
-        if (primaryCode == -201 || primaryCode == -202 || primaryCode == '(' || primaryCode == ')') { // Lu V15: J/L long-press parens, custom codes like timestamp -200, direct commit
+        if (primaryCode <= -210 && primaryCode >= -216) { // Lu V25.9: bottom-row z x c v b n m custom long-press string
+            String[] bottomKeys = {"z", "x", "c", "v", "b", "n", "m"};
+            String letter = bottomKeys[-210 - primaryCode];
+            String custom = android.preference.PreferenceManager
+                    .getDefaultSharedPreferences(this)
+                    .getString("lu_bottom_" + letter, "");
+            // Log key + length only: the string may be an e-mail address.
+            CrashLog.write("BOTTOM long-press " + letter + " len="
+                    + (custom == null ? 0 : custom.trim().length()));
+            if (custom != null && !custom.trim().isEmpty()) {
+                InputConnection ic = getCurrentInputConnection();
+                if (ic != null) {
+                    ic.beginBatchEdit();
+                    if (mComposing.length() > 0) {
+                        ic.commitText(mComposing.toString(), 1);
+                        mComposing.setLength(0);
+                        resetTempEnglishWord();
+                        clearSuggestions();
+                    }
+                    ic.commitText(custom.trim(), 1);
+                    ic.finishComposingText();
+                    ic.endBatchEdit();
+                }
+            }
+        } else if (primaryCode == -201 || primaryCode == -202 || primaryCode == '(' || primaryCode == ')') { // Lu V15: J/L long-press parens, custom codes like timestamp -200, direct commit
             String paren = (primaryCode == -201 || primaryCode == '(') ? "(" : ")";
             CrashLog.write("PAREN commit " + paren + " code=" + primaryCode);
             commitText(paren);
@@ -4275,6 +4303,7 @@ public class LIMEService extends InputMethodService implements
                 return;
             }
             stopVoiceInput();
+            muteVoiceBeeps(true);
             mVoiceSessionActive = true;
             mVoiceConsecutiveErrors = 0;
             final int generation = ++mVoiceGeneration;
@@ -4427,7 +4456,25 @@ public class LIMEService extends InputMethodService implements
         mVoiceHandler.postDelayed(mVoiceRestartRunnable, delayMs);
     }
 
+    private void muteVoiceBeeps(boolean mute) {
+        try {
+            if (mAudioManager == null)
+                mAudioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (mAudioManager == null) return;
+            int dir = mute ? AudioManager.ADJUST_MUTE : AudioManager.ADJUST_UNMUTE;
+            int[] streams = {AudioManager.STREAM_NOTIFICATION,
+                    AudioManager.STREAM_SYSTEM, AudioManager.STREAM_MUSIC};
+            for (int stream : streams)
+                mAudioManager.adjustStreamVolume(stream, dir, 0);
+            mVoiceStreamsMuted = mute;
+            CrashLog.write("MIC beep streams " + (mute ? "muted" : "restored"));
+        } catch (Throwable e) {
+            CrashLog.write("MIC beep mute exception " + e);
+        }
+    }
+
     private void stopVoiceInput() {
+        if (mVoiceStreamsMuted) muteVoiceBeeps(false);
         mVoiceSessionActive = false;
         mVoiceGeneration++;
         if (mVoiceRestartRunnable != null) {
@@ -4714,11 +4761,15 @@ public class LIMEService extends InputMethodService implements
             new LIMEKeyboardBaseView.SkinSpaceLabelProvider() {
                 @Override
                 public String getSkinSpaceLabel() {
-                    if (mEnglishOnly) return "English";
+                    // Lu V25.9: space bar shows the CURRENT state in grey:
+                    // 英文 in English mode, the IM name in Chinese mode.
+                    // Lu's 嘸蝦米 table lives in the custom slot.
+                    if (mEnglishOnly) return "英文";
+                    if ("custom".equals(activeIM)) return "嘸蝦米";
                     if (activatedIMList != null && activatedIMNameList != null) {
                         int i = activatedIMList.indexOf(activeIM);
                         if (i >= 0 && i < activatedIMNameList.size())
-                            return activatedIMNameList.get(i);
+                            return activatedIMNameList.get(i).replace("輸入法", "");
                     }
                     return "中";
                 }

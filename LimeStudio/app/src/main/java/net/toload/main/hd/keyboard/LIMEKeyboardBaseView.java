@@ -59,6 +59,7 @@ import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.animation.Animation;
+import android.preference.PreferenceManager;
 import android.view.animation.AnimationUtils;
 import android.widget.PopupWindow;
 
@@ -1084,6 +1085,7 @@ public class LIMEKeyboardBaseView extends View implements PointerTracker.UIProxy
                 shouldDrawIcon = shouldDrawLabelAndIcon(key);
             }
             drawSkinSwipeHints(canvas, key, paint);
+            drawLuBottomDot(canvas, key, paint);
             if (drawSkinSpaceLabel(canvas, key, paint, padding))
                 shouldDrawIcon = false;
             if (shouldDrawIcon) {
@@ -1204,11 +1206,14 @@ public class LIMEKeyboardBaseView extends View implements PointerTracker.UIProxy
             return false;
         // Imported skins can turn off long-press actions per keyboard row.
         SkinSettings skin = SkinManager.getInstance().getActiveSkin(getContext());
-        if (skin != null && !skin.rowGesture(skinRowIndex(popupKey)).longPress)
+        // Lu V25.9: a saved bottom-row string is not a skin gesture;
+        // skin row settings must not block it.
+        boolean luBottom = luBottomHasValue(popupKey);
+        if (!luBottom && skin != null && !skin.rowGesture(skinRowIndex(popupKey)).longPress)
             return false;
         // Letter keys have no XML popup; with a skin active, long-press
         // offers the key's swipe-hint characters as a popup instead.
-        if (skin != null && popupKey.popupResId == 0)
+        if (!luBottom && skin != null && popupKey.popupResId == 0)
             synthesizeSkinPopup(popupKey, skin);
         boolean result = onLongPress(popupKey);
         if (result) {
@@ -1244,19 +1249,61 @@ public class LIMEKeyboardBaseView extends View implements PointerTracker.UIProxy
      * key origin). Returns true when it drew the label.
      */
     private boolean drawSkinSpaceLabel(Canvas canvas, Key key, Paint paint, Rect padding) {
-        if (mSkinSettings == null || mSkinSpaceLabelProvider == null) return false;
+        // Lu V25.9: always show the CURRENT mode on the space bar (the
+        // EN/中 key shows the mode it switches TO, which confused Lu).
+        // Grey text, not white, on the dark key; still a space key.
+        if (mSkinSpaceLabelProvider == null) return false;
         if (key.codes == null || key.codes.length == 0 || key.codes[0] != ' ') return false;
         String modeLabel = mSkinSpaceLabelProvider.getSkinSpaceLabel();
         if (modeLabel == null || modeLabel.length() == 0) return false;
 
         paint.setTypeface(Typeface.DEFAULT);
-        paint.setTextSize(mSkinSpaceTextSize);
-        paint.setColor(mSkinSpaceTextColor);
+        if (mSkinSettings != null && mSkinSpaceTextSize > 0) {
+            paint.setTextSize(mSkinSpaceTextSize);
+            paint.setColor(mSkinSpaceTextColor);
+        } else {
+            paint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP,
+                    14, getResources().getDisplayMetrics()));
+            paint.setColor(0xFF9E9E9E); // grey, deliberately not white
+        }
         paint.setTextAlign(Align.CENTER);
         final float centerX = (key.width + padding.left - padding.right) / 2f;
         final float centerY = (key.height + padding.top - padding.bottom) / 2f;
-        canvas.drawText(modeLabel, centerX, centerY + mSkinSpaceTextSize * 0.35f, paint);
+        canvas.drawText(modeLabel, centerX, centerY + paint.getTextSize() * 0.35f, paint);
         return true;
+    }
+
+    // Lu V25.9: bottom-row keys z x c v b n m can each hold a custom
+    // long-press string (lu_bottom_<letter>). Saved = small dot at the
+    // key's top-right corner; empty = no dot and normal long-press.
+    static int luBottomCode(int code) {
+        switch (Character.toLowerCase(code)) {
+            case 'z': return -210;
+            case 'x': return -211;
+            case 'c': return -212;
+            case 'v': return -213;
+            case 'b': return -214;
+            case 'n': return -215;
+            case 'm': return -216;
+            default: return 0;
+        }
+    }
+
+    private boolean luBottomHasValue(Key key) {
+        if (key.codes == null || key.codes.length == 0) return false;
+        if (luBottomCode(key.codes[0]) == 0) return false;
+        String letter = String.valueOf(Character.toLowerCase((char) key.codes[0]));
+        String v = PreferenceManager.getDefaultSharedPreferences(mContext)
+                .getString("lu_bottom_" + letter, "");
+        return v != null && !v.trim().isEmpty();
+    }
+
+    private void drawLuBottomDot(Canvas canvas, Key key, Paint paint) {
+        if (!luBottomHasValue(key)) return;
+        float r = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP,
+                3, getResources().getDisplayMetrics());
+        paint.setColor(0xFFBDBDBD);
+        canvas.drawCircle(key.width - r * 2.2f, r * 2.2f, r, paint);
     }
 
     /**
@@ -1457,6 +1504,17 @@ public class LIMEKeyboardBaseView extends View implements PointerTracker.UIProxy
     protected boolean onLongPress(Key popupKey) {
         // TODO if popupKey.popupCharacters has only one letter, send it as key without opening
         // mini keyboard.
+
+        // Lu V25.9: bottom-row custom string wins over the normal popup
+        // (English z/c/n alternates) only when the user saved one;
+        // empty box keeps the original long-press behaviour.
+        if (popupKey.codes != null && popupKey.codes.length > 0
+                && luBottomCode(popupKey.codes[0]) != 0
+                && luBottomHasValue(popupKey)
+                && mKeyboardActionListener != null) {
+            mKeyboardActionListener.onKey(luBottomCode(popupKey.codes[0]), null, 0, 0);
+            return true;
+        }
 
         if (popupKey.popupResId == 0)
             return false;

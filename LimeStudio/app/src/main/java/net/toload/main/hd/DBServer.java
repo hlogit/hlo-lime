@@ -215,12 +215,15 @@ public class  DBServer {
 			}
 			zos.close();
 			DocumentFile pickedDir = DocumentFile.fromTreeUri(ctx, uri);
-			// Lu V25.6: every local backup is a new timestamped file,
-			// HLO_LIME_YYYYMMDDHHMM_backup.zip, so it is not confused
+			// Lu V25.10: every local backup is a new timestamped file,
+			// HLO_LIME_YYMMDDHHMM_backup.zip (two-digit year, e.g.
+			// HLO_LIME_2612301726_backup.zip), so it is not confused
 			// with the original Sweet LIME backup.zip and old backups
-			// are kept (each is only ~0.7MB).
+			// are kept (each is only ~0.7MB). Restore picks any file
+			// and reads the zip contents, so the old
+			// HLO_LIME_YYYYMMDDHHMM_backup.zip names still restore.
 			String backupName = "HLO_LIME_"
-					+ new java.text.SimpleDateFormat("yyyyMMddHHmm",
+					+ new java.text.SimpleDateFormat("yyMMddHHmm",
 							java.util.Locale.US).format(new java.util.Date())
 					+ "_backup.zip";
 			DocumentFile backupFile = pickedDir.createFile("application/zip", backupName);

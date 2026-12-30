@@ -104,13 +104,24 @@ public class LIMEPreferenceHC extends Activity {
 			mLIMEPref = new LIMEPreferenceManager(ctx);
 			DBSrv = new DBServer(ctx);
 
-			// Lu V19: related strings edited as start/rest two-box rows.
+			// Lu V25.9: both custom-string editors live in the top
+			// "HLO自訂" category and on the app home screen.
 			Preference luChains = findPreference("lu_related_chains");
 			if (luChains != null) {
 				luChains.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
 					@Override
 					public boolean onPreferenceClick(Preference preference) {
-						showLuRelatedEditor();
+						LuCustomEditors.showRelatedEditor(getActivity());
+						return true;
+					}
+				});
+			}
+			Preference luBottom = findPreference("lu_bottom_row");
+			if (luBottom != null) {
+				luBottom.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
+					@Override
+					public boolean onPreferenceClick(Preference preference) {
+						LuCustomEditors.showBottomRowEditor(getActivity());
 						return true;
 					}
 				});
@@ -134,94 +145,6 @@ public class LIMEPreferenceHC extends Activity {
 					}
 				});
 			}
-		}
-
-		// Lu V19: two-box editor (開始字 + 後面整串), multiple groups.
-		private void addLuRelatedRow(final LinearLayout rows, String start, String rest) {
-			LinearLayout row = new LinearLayout(ctx);
-			row.setOrientation(LinearLayout.HORIZONTAL);
-			EditText etStart = new EditText(ctx);
-			etStart.setHint("開始字");
-			etStart.setText(start);
-			etStart.setSingleLine(true);
-			row.addView(etStart, new LinearLayout.LayoutParams(
-					0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-			EditText etRest = new EditText(ctx);
-			etRest.setHint("後面整串");
-			etRest.setText(rest);
-			etRest.setSingleLine(true);
-			row.addView(etRest, new LinearLayout.LayoutParams(
-					0, ViewGroup.LayoutParams.WRAP_CONTENT, 2f));
-			Button del = new Button(ctx);
-			del.setText("刪");
-			final LinearLayout rowRef = row;
-			del.setOnClickListener(new View.OnClickListener() {
-				@Override public void onClick(View v) { rows.removeView(rowRef); }
-			});
-			row.addView(del, new LinearLayout.LayoutParams(
-					ViewGroup.LayoutParams.WRAP_CONTENT,
-					ViewGroup.LayoutParams.WRAP_CONTENT));
-			rows.addView(row);
-		}
-
-		private void showLuRelatedEditor() {
-			final LinearLayout rows = new LinearLayout(ctx);
-			rows.setOrientation(LinearLayout.VERTICAL);
-			String raw = PreferenceManager.getDefaultSharedPreferences(ctx)
-					.getString("lu_related_chains", "");
-			if (raw != null) {
-				for (String line : raw.split("\n")) {
-					line = line.trim();
-					if (line.isEmpty()) continue;
-					int eq = line.indexOf('=');
-					if (eq > 0) {
-						addLuRelatedRow(rows, line.substring(0, eq).trim(),
-								line.substring(eq + 1).trim());
-					} else {
-						String chain = line.replace(" ", "");
-						if (chain.length() >= 2)
-							addLuRelatedRow(rows, chain.substring(0, 1), chain.substring(1));
-					}
-				}
-			}
-			if (rows.getChildCount() == 0) addLuRelatedRow(rows, "", "");
-			LinearLayout outer = new LinearLayout(ctx);
-			outer.setOrientation(LinearLayout.VERTICAL);
-			TextView help = new TextView(ctx);
-			help.setText("左框開始字，右框後面整串。例：海｜峽兩岸，打「海」後候選列顯示「峽兩岸」，點一下整串上屏。");
-			outer.addView(help);
-			ScrollView scroll = new ScrollView(ctx);
-			scroll.addView(rows);
-			outer.addView(scroll, new LinearLayout.LayoutParams(
-					ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-			Button add = new Button(ctx);
-			add.setText("＋ 新增一組");
-			add.setOnClickListener(new View.OnClickListener() {
-				@Override public void onClick(View v) { addLuRelatedRow(rows, "", ""); }
-			});
-			outer.addView(add);
-			new AlertDialog.Builder(getActivity())
-					.setTitle("關聯字")
-					.setView(outer)
-					.setPositiveButton("儲存", new DialogInterface.OnClickListener() {
-						@Override
-						public void onClick(DialogInterface dialog, int which) {
-							StringBuilder sb = new StringBuilder();
-							for (int i = 0; i < rows.getChildCount(); i++) {
-								LinearLayout row = (LinearLayout) rows.getChildAt(i);
-								String start = ((EditText) row.getChildAt(0)).getText().toString().trim();
-								String rest = ((EditText) row.getChildAt(1)).getText().toString().trim();
-								if (start.isEmpty() || rest.isEmpty()) continue;
-								if (sb.length() > 0) sb.append("\n");
-								sb.append(start).append("=").append(rest);
-							}
-							PreferenceManager.getDefaultSharedPreferences(ctx).edit()
-									.putString("lu_related_chains", sb.toString()).apply();
-							Toast.makeText(ctx, "關聯字已儲存", Toast.LENGTH_SHORT).show();
-						}
-					})
-					.setNegativeButton("取消", null)
-					.show();
 		}
 
 		@Override

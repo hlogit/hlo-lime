@@ -224,6 +224,28 @@ public class SetupImFragment extends Fragment {
 
         rootView = inflater.inflate(R.layout.fragment_setup_im, container, false);
 
+        // Lu V25.9: outer-layer custom-string editors.
+        Button btnLuBottomRow = (Button) rootView.findViewById(R.id.btnLuBottomRow);
+        if (btnLuBottomRow != null) {
+            btnLuBottomRow.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    net.toload.main.hd.limesettings.LuCustomEditors
+                            .showBottomRowEditor(getActivity());
+                }
+            });
+        }
+        Button btnLuRelated = (Button) rootView.findViewById(R.id.btnLuRelated);
+        if (btnLuRelated != null) {
+            btnLuRelated.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    net.toload.main.hd.limesettings.LuCustomEditors
+                            .showRelatedEditor(getActivity());
+                }
+            });
+        }
+
         btnSetupImSystemSettings = (Button) rootView.findViewById(R.id.btnSetupImSystemSetting);
         btnSetupImSystemIMPicker = (Button) rootView.findViewById(R.id.btnSetupImSystemIMPicker);
         btnSetupImImportStandard = (Button) rootView.findViewById(R.id.btnSetupImImportStandard);
@@ -614,7 +636,7 @@ public class SetupImFragment extends Fragment {
             String name = backupPrefs().getString("last_backup_file_name", null);
             if (name == null || name.isEmpty()) {
                 txtBackupPath.setText("本地備份位置：" + path
-                        + "/HLO_LIME_YYYYMMDDHHMM_backup.zip"
+                        + "/HLO_LIME_YYMMDDHHMM_backup.zip"
                         + "（每次備份產生一個新檔、不覆蓋舊的）");
             } else {
                 // Full path incl. file name; wraps to the next line
