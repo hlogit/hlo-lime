@@ -59,7 +59,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:textAppearance="?android:attr/textAppearanceLarge"
-            android:text="HLO自訂"
+            android:text="HLO版自訂"
             android:id="@+id/txtLuCustom" />
         <TableLayout
             android:layout_width="match_parent"
@@ -89,6 +89,30 @@
             </TableRow>
         </TableLayout>
 
+    <Button
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="附加按鍵靠右（點按切換靠左／靠右）"
+        android:id="@+id/btnLuExtraSide"
+        android:layout_marginLeft="10dp"
+        android:layout_marginRight="10dp"
+        android:layout_marginBottom="5dp" />
+    <Button
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="震動：關（點按切換開／關）"
+        android:id="@+id/btnLuVibrate"
+        android:layout_marginLeft="10dp"
+        android:layout_marginRight="10dp"
+        android:layout_marginBottom="5dp" />
+    <Button
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="關於 / 回饋"
+        android:id="@+id/btnLuAboutFeedback"
+        android:layout_marginLeft="10dp"
+        android:layout_marginRight="10dp"
+        android:layout_marginBottom="5dp" />
     <LinearLayout
         android:orientation="vertical"
         android:layout_width="fill_parent"
@@ -298,15 +322,6 @@
                     android:layout_marginRight="10dp"
                     android:layout_marginLeft="10dp" />
 
-                <Button
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:text="@string/setup_im_import_related"
-                    android:id="@+id/btnSetupImImportRelated"
-                    android:layout_weight="1"
-                    android:padding="5dp"
-                    android:layout_marginLeft="10dp"
-                    android:layout_marginRight="10dp" />
             </TableRow>
         </TableLayout>
 
@@ -364,6 +379,18 @@
             </TableRow>
         </TableLayout>
 
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textAppearance="?android:attr/textAppearanceLarge"
+            android:text="長按按鈕功能"
+            android:layout_marginTop="10dp" />
+        <LinearLayout
+            android:orientation="vertical"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:id="@+id/luLongPressTable"
+            android:padding="10dp" />
     </LinearLayout>
     </LinearLayout>
     </ScrollView>

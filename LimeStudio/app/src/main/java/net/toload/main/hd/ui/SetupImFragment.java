@@ -108,7 +108,6 @@ public class SetupImFragment extends Fragment {
 
     // Custom Import
     Button btnSetupImImportStandard;
-    Button btnSetupImImportRelated;
 
     // Default IME
     Button btnSetupImPhonetic;
@@ -167,6 +166,7 @@ public class SetupImFragment extends Fragment {
         super.onResume();
         initialbutton();
         updateBackupPathText();
+        refreshLuHome();
     }
 
     public void showProgress(boolean spinnerStyle, String message) {
@@ -231,7 +231,7 @@ public class SetupImFragment extends Fragment {
                 @Override
                 public void onClick(View v) {
                     net.toload.main.hd.limesettings.LuCustomEditors
-                            .showBottomRowEditor(getActivity());
+                            .showBottomRowEditor(getActivity(), () -> refreshLuHome());
                 }
             });
         }
@@ -241,15 +241,39 @@ public class SetupImFragment extends Fragment {
                 @Override
                 public void onClick(View v) {
                     net.toload.main.hd.limesettings.LuCustomEditors
-                            .showRelatedEditor(getActivity());
+                            .showRelatedEditor(getActivity(), () -> refreshLuHome());
                 }
             });
         }
 
+        Button btnLuExtraSide = (Button) rootView.findViewById(R.id.btnLuExtraSide);
+        if (btnLuExtraSide != null) {
+            btnLuExtraSide.setOnClickListener(v -> {
+                android.content.SharedPreferences sp = android.preference.PreferenceManager
+                        .getDefaultSharedPreferences(getActivity());
+                String cur = sp.getString("lu_extra_side", "right");
+                sp.edit().putString("lu_extra_side", "left".equals(cur) ? "right" : "left").apply();
+                refreshLuHome();
+            });
+        }
+        Button btnLuVibrate = (Button) rootView.findViewById(R.id.btnLuVibrate);
+        if (btnLuVibrate != null) {
+            btnLuVibrate.setOnClickListener(v -> {
+                android.content.SharedPreferences sp = android.preference.PreferenceManager
+                        .getDefaultSharedPreferences(getActivity());
+                sp.edit().putBoolean("lu_vibrate", !sp.getBoolean("lu_vibrate", false)).apply();
+                refreshLuHome();
+            });
+        }
+        // Lu V25.11.24: home 關於/回饋, same dialog as extra area.
+        Button btnLuAboutFeedback = (Button) rootView.findViewById(R.id.btnLuAboutFeedback);
+        if (btnLuAboutFeedback != null)
+            btnLuAboutFeedback.setOnClickListener(v -> showLuAboutFeedbackHome());
+        refreshLuHome();
+
         btnSetupImSystemSettings = (Button) rootView.findViewById(R.id.btnSetupImSystemSetting);
         btnSetupImSystemIMPicker = (Button) rootView.findViewById(R.id.btnSetupImSystemIMPicker);
         btnSetupImImportStandard = (Button) rootView.findViewById(R.id.btnSetupImImportStandard);
-        btnSetupImImportRelated = (Button) rootView.findViewById(R.id.btnSetupImImportRelated);
         btnSetupImPhonetic = (Button) rootView.findViewById(R.id.btnSetupImPhonetic);
 
         // Backup and Restore Setting
@@ -309,6 +333,102 @@ public class SetupImFragment extends Fragment {
         return rootView;
     }
 
+
+    // Lu V25.11.24: about top, large feedback textarea, Google Form placeholder.
+    static final String LU_FEEDBACK_FORM_URL_HOME = ""; // TODO Lu Google Form
+    private void showLuAboutFeedbackHome() {
+        android.widget.LinearLayout box = new android.widget.LinearLayout(getActivity());
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int pad = (int)(16 * getResources().getDisplayMetrics().density);
+        box.setPadding(pad, pad, pad, pad);
+        TextView about = new TextView(getActivity());
+        about.setText("HLO\u7248\u840a\u59c6\u8f38\u5165\u6cd5 HLO V25.11.30\n"
+            + "\u4f5c\u8005\uff1aHLO\n"
+            + "\u4e0a\u6e38\uff1aSweet LIME (plateaukao/sweetlime)\n"
+            + "\u6388\u6b0a\uff1aGPL\n"
+            + "Threads\uff1a@neil.lo");
+        box.addView(about);
+        final android.widget.EditText input = new android.widget.EditText(getActivity());
+        input.setHint("\u6539\u9032\u5efa\u8b70");
+        input.setMinLines(5);
+        box.addView(input);
+        // Lu V25.11.28: persistent in-dialog reminder, not toast-only.
+        final TextView reminder = new TextView(getActivity());
+        reminder.setVisibility(android.view.View.GONE);
+        reminder.setPadding(0, pad / 2, 0, 0);
+        box.addView(reminder);
+        final AlertDialog dialog = new AlertDialog.Builder(getActivity())
+            .setTitle("\u95dc\u65bc / \u56de\u994b")
+            .setView(box)
+            .setPositiveButton("\u9001\u51fa\u56de\u994b", null)
+            .setNegativeButton("\u53d6\u6d88", null)
+            .create();
+        dialog.setOnShowListener(dlg -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            .setOnClickListener(v -> {
+                // Lu V25.11.27: copy feedback + Threads reminder, no auto-jump.
+                String text = input.getText().toString();
+                android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                    getActivity().getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                if (cm != null) cm.setPrimaryClip(
+                    android.content.ClipData.newPlainText("HLO feedback", text));
+                net.toload.main.hd.CrashLog.write(
+                    "LU feedback copied to clipboard len=" + text.length());
+                String note = "\u5df2\u9001\u51fa\u7d66\u4f5c\u8005\uff08Google\u8868\u55ae\uff09\uff0c\u5df2\u8907\u88fd\u5230\u526a\u8cbc\u7c3f\u3002"
+                    + "\u60f3\u5728 Threads \u4ea4\u6d41\uff0c\u53ef\u4ee5\u627e @neil.lo\uff0c"
+                    + "\u628a\u525b\u525b\u8907\u88fd\u7684\u6587\u5b57\u8cbc\u4e0a\u53bb\u3002";
+                if (LU_FEEDBACK_FORM_URL_HOME.isEmpty()) {
+                    note += "\n(\u56de\u994b\u8868\u55ae\u5c1a\u672a\u8a2d\u5b9a)";
+                } else {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(LU_FEEDBACK_FORM_URL_HOME)));
+                }
+                reminder.setText(note);
+                reminder.setVisibility(android.view.View.VISIBLE);
+                dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setText("\u95dc\u9589");
+                net.toload.main.hd.CrashLog.write("LU feedback threads reminder shown neil.lo");
+                net.toload.main.hd.CrashLog.write("LU feedback reminder persistent in dialog");
+            }));
+        dialog.show();
+        net.toload.main.hd.CrashLog.write("LU about feedback home dialog shown");
+    }
+    // Lu V25.11: side toggle label + long-press table with live values.
+    public void refreshLuHome() {
+        if (rootView == null || getActivity() == null) return;
+        android.content.SharedPreferences sp = android.preference.PreferenceManager
+                .getDefaultSharedPreferences(getActivity());
+        Button side = (Button) rootView.findViewById(R.id.btnLuExtraSide);
+        if (side != null)
+            side.setText("left".equals(sp.getString("lu_extra_side","right"))
+                    ? "目前：附加按鍵靠左（點按切換靠右）"
+                    : "目前：附加按鍵靠右（點按切換靠左）");
+        Button vib = (Button) rootView.findViewById(R.id.btnLuVibrate);
+        if (vib != null)
+            vib.setText(sp.getBoolean("lu_vibrate", false)
+                    ? "震動：開（點按切換開／關）" : "震動：關（點按切換開／關）");
+        android.widget.LinearLayout table = (android.widget.LinearLayout) rootView.findViewById(R.id.luLongPressTable);
+        if (table == null) return;
+        table.removeAllViews();
+        String[][] fixed = {{"t","現在時間 YYYYMMDDHHMM（上滑 YYYYMMDD／下滑 HHMM）"},
+                {"u","@"},{"j","()，游標在中間"},{"l",")"},{"p","-"},{"o","_"}};
+        for (String[] row : fixed) addLuTableRow(table, row[0], row[1]);
+        for (String letter : new String[]{"z","x","c","v","b","n","m"}) {
+            String v = sp.getString("lu_bottom_" + letter, "");
+            addLuTableRow(table, letter, (v == null || v.trim().isEmpty()) ? "可自定義" : v.trim());
+        }
+        TextView note = new TextView(getActivity());
+        note.setText("z x c v b n m 在上方「底排長按自訂」設定，有填的鍵會顯示小點。候選列剪貼簿旁依序 Resend、Undo；附加區 Redo（下滑也可 Undo）。");
+        note.setPadding(0, 12, 0, 0);
+        table.addView(note);
+    }
+    private void addLuTableRow(android.widget.LinearLayout table, String key, String value) {
+        android.widget.LinearLayout row = new android.widget.LinearLayout(getActivity());
+        row.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        TextView k = new TextView(getActivity()); k.setText(key); k.setTextSize(16);
+        k.setLayoutParams(new android.widget.LinearLayout.LayoutParams(90, android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView v = new TextView(getActivity()); v.setText(value); v.setTextSize(16);
+        row.addView(k); row.addView(v);
+        table.addView(row);
+    }
+
     public void initialbutton() {
 
         HashMap<String, String> check = new HashMap<>();
@@ -337,7 +457,6 @@ public class SetupImFragment extends Fragment {
                         btnSetupImBackupLocal.setEnabled(true);
                         btnSetupImRestoreLocal.setEnabled(true);
                         btnSetupImImportStandard.setEnabled(true);
-                        btnSetupImImportRelated.setEnabled(true);
                     } else  //LIME is activated, but not active keyboard
                     {
                         if (LIMEUtilities.isLIMEActive(getActivity().getApplicationContext())) {
@@ -351,7 +470,6 @@ public class SetupImFragment extends Fragment {
                         btnSetupImBackupLocal.setEnabled(true);
                         btnSetupImRestoreLocal.setEnabled(true);
                         btnSetupImImportStandard.setEnabled(true);
-                        btnSetupImImportRelated.setEnabled(true);
                     }
                 } else {
                     btnSetupImSystemSettings.setVisibility(View.VISIBLE);
@@ -392,17 +510,6 @@ public class SetupImFragment extends Fragment {
                         FragmentTransaction ft = getFragmentManager().beginTransaction();
                         SetupImLoadDialog dialog = SetupImLoadDialog.newInstance(Lime.DB_TABLE_CUSTOM, handler);
                         dialog.show(ft, "loadimdialog");
-                    }
-                });
-
-                // User can always load new related table ...
-                btnSetupImImportRelated.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        FragmentTransaction ft = getFragmentManager().beginTransaction();
-                        SetupImLoadDialog dialog = SetupImLoadDialog.newInstance(Lime.DB_RELATED, handler);
-                        dialog.show(ft, "loadimdialog");
-
                     }
                 });
 

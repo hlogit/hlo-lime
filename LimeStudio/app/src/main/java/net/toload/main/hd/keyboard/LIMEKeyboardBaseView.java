@@ -253,6 +253,9 @@ public class LIMEKeyboardBaseView extends View implements PointerTracker.UIProxy
 
     // Swipe gesture detector
     private GestureDetector mGestureDetector;
+    // Lu V25.11.13: gesture started on t key: skip fling detector so
+    // t swipe-up/down is not eaten (landscape fling threshold easier).
+    private boolean mLuDownOnT;
     private final SwipeTracker mSwipeTracker = new SwipeTracker();
     private final int mSwipeThreshold;
     private final boolean mDisambiguateSwipe;
@@ -1086,6 +1089,7 @@ public class LIMEKeyboardBaseView extends View implements PointerTracker.UIProxy
             }
             drawSkinSwipeHints(canvas, key, paint);
             drawLuBottomDot(canvas, key, paint);
+            if (drawLuSwipeMarks(canvas, key, paint)) shouldDrawIcon = false;
             if (drawSkinSpaceLabel(canvas, key, paint, padding))
                 shouldDrawIcon = false;
             if (shouldDrawIcon) {
@@ -1209,7 +1213,11 @@ public class LIMEKeyboardBaseView extends View implements PointerTracker.UIProxy
         // Lu V25.9: a saved bottom-row string is not a skin gesture;
         // skin row settings must not block it.
         boolean luBottom = luBottomHasValue(popupKey);
-        if (!luBottom && skin != null && !skin.rowGesture(skinRowIndex(popupKey)).longPress)
+        // Lu V25.11.25: long-press Shift = caps lock; skin row settings
+        // and missing popup must not block it.
+        boolean luShift = popupKey.codes != null && popupKey.codes.length > 0
+                && popupKey.codes[0] == LIMEBaseKeyboard.KEYCODE_SHIFT;
+        if (!luBottom && !luShift && skin != null && !skin.rowGesture(skinRowIndex(popupKey)).longPress)
             return false;
         // Letter keys have no XML popup; with a skin active, long-press
         // offers the key's swipe-hint characters as a popup instead.
@@ -1306,6 +1314,40 @@ public class LIMEKeyboardBaseView extends View implements PointerTracker.UIProxy
         canvas.drawCircle(key.width - r * 2.2f, r * 2.2f, r, paint);
     }
 
+
+    // Lu V25.11.1: delete key shows 刪 (plain delete, no swipe); t key ↕ mark.
+    private boolean drawLuSwipeMarks(Canvas canvas, Key key, Paint paint) {
+        if (key.codes == null || key.codes.length == 0) return false;
+        int c = key.codes[0];
+        float density = getResources().getDisplayMetrics().density;
+        if (c == LIMEBaseKeyboard.KEYCODE_SHIFT
+                && mKeyboard instanceof LIMEKeyboard
+                && ((LIMEKeyboard) mKeyboard).isShiftLocked()) {
+            // Lu V25.11.23: draw \u5927 directly; skin icon hid label.
+            paint.setTypeface(Typeface.DEFAULT_BOLD);
+            paint.setTextSize(20 * density);
+            paint.setColor(0xFFF0F0F0);
+            paint.setTextAlign(Align.CENTER);
+            canvas.drawText("\u5927", key.width/2f, key.height/2f + 7*density, paint);
+            return true;
+        }
+        if (c == -5) {
+            paint.setTypeface(Typeface.DEFAULT_BOLD);
+            paint.setTextSize(20 * density);
+            paint.setColor(0xFFF0F0F0);
+            paint.setTextAlign(Align.CENTER);
+            canvas.drawText("\u522a", key.width/2f, key.height/2f + 7*density, paint);
+            return true;
+        }
+        if (c == 't' || c == 'T') {
+            paint.setTypeface(Typeface.DEFAULT);
+            paint.setTextSize(11 * density); paint.setColor(0xFFBDBDBD);
+            paint.setTextAlign(Align.CENTER);
+            canvas.drawText("\u2195", key.width/2f, key.height - 4*density, paint);
+        }
+        return false;
+    }
+
     /**
      * Draws the skin's per-key swipe hints in the key corners: swipe-up
      * output top-left, swipe-down output bottom-right (canvas is already
@@ -1357,6 +1399,14 @@ public class LIMEKeyboardBaseView extends View implements PointerTracker.UIProxy
             new PointerTracker.SkinSwipeHandler() {
                 @Override
                 public boolean onKeySwipe(Key downKey, boolean up) {
+                    // Lu V25.11: t swipe = date/time, delete swipe = undo/redo,
+                    // regardless of skin.
+                    if (downKey.codes != null && downKey.codes.length > 0 && mKeyboardActionListener != null) {
+                        int c = downKey.codes[0];
+                        if (c == 't' || c == 'T') { mKeyboardActionListener.onKey(up ? -220 : -221, null, 0, 0); return true; }
+                        // Lu V25.11.25: Shift swipe up OR down = caps lock.
+                        if (c == LIMEBaseKeyboard.KEYCODE_SHIFT) { mKeyboardActionListener.onKey(up ? -222 : -224, null, 0, 0); return true; }
+                    }
                     if (mSkinKeySwipeListener == null) return false;
                     SkinSettings skin = SkinManager.getInstance().getActiveSkin(getContext());
                     if (skin == null || downKey.codes == null || downKey.codes.length == 0)
@@ -1717,8 +1767,38 @@ public class LIMEKeyboardBaseView extends View implements PointerTracker.UIProxy
         // Track the last few movements to look for spurious swipes.
         mSwipeTracker.addMovement(me);
 
+        // Lu V25.11.13: fully intercept gesture, never leak to app.
+        // Lu V25.11.14: landscape app still scrolled on t swipe. Fling
+        // detector swipeDown=handleClose / swipeUp=handleOptions resize
+        // or close the IME window, making the app jump/scroll; in
+        // landscape travelY is small so flings trigger easily. Disable
+        // fling detector entirely in landscape, log touch stream.
+        boolean luLandscape = getResources().getDisplayMetrics().widthPixels
+                > getResources().getDisplayMetrics().heightPixels;
+        if (luLandscape && (action == MotionEvent.ACTION_DOWN
+                || action == MotionEvent.ACTION_UP
+                || action == MotionEvent.ACTION_CANCEL)) {
+            net.toload.main.hd.CrashLog.write("LU touch landscape action=" + action
+                + " x=" + (int)me.getX() + " y=" + (int)me.getY()
+                + " rawY=" + (int)me.getRawY() + " scaleY=" + getScaleY()
+                + " h=" + getHeight() + " downOnT=" + mLuDownOnT);
+        }
+        if (action == MotionEvent.ACTION_DOWN) {
+            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+            mLuDownOnT = false;
+            if (mKeyboard != null) {
+                for (Key k : mKeyboard.getKeys()) {
+                    if (k.codes != null && k.codes.length > 0
+                            && (k.codes[0] == 't' || k.codes[0] == 'T')
+                            && me.getX() >= k.x && me.getX() < k.x + k.width
+                            && me.getY() >= k.y && me.getY() < k.y + k.height) {
+                        mLuDownOnT = true; break;
+                    }
+                }
+            }
+        }
         // Gesture detector must be enabled only when mini-keyboard is not on the screen.
-        if (mMiniKeyboard == null
+        if (!luLandscape && !mLuDownOnT && mMiniKeyboard == null
                 && mGestureDetector != null && mGestureDetector.onTouchEvent(me)) {
             mHandler.cancelKeyTimers();
             return true;

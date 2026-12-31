@@ -86,7 +86,11 @@ public class LIMEKeyboardView extends LIMEKeyboardBaseView {
 				+"; spaceDragDiff = " +((LIMEKeyboard) this.getKeyboard()).getSpaceDragDiff()
 				+"; key_height = " + mKeyHeight
 					);
-		if (key.codes[0] == LIMEBaseKeyboard.KEYCODE_DONE) {
+		if (key.codes[0] == LIMEBaseKeyboard.KEYCODE_SHIFT) {
+			// Lu V25.11.25: long-press Shift = caps lock (shows \u5927).
+			getOnKeyboardActionListener().onKey(-223, null, 0, 0);
+			return true;
+		}else if (key.codes[0] == LIMEBaseKeyboard.KEYCODE_DONE) {
 			InputMethodManager imm = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
 			imm.showInputMethodPicker();
 			return true;

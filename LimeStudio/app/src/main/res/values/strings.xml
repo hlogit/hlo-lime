@@ -275,6 +275,7 @@
     <!-- Emoji picker panel -->
     <string name="emoji_tab_recent">常用</string>
     <string name="emoji_tab_smileys">表情</string>
+    <string name="emoji_tab_fruit">水果</string>
     <string name="emoji_tab_people">人物</string>
     <string name="emoji_tab_animals">動物</string>
     <string name="emoji_tab_plants">植物</string>

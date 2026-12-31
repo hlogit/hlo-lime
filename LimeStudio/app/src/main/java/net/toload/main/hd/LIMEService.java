@@ -142,7 +142,14 @@ public class LIMEService extends InputMethodService implements
     private static final int DELAY_BEFORE_HIDE_CANDIDATE_VIEW = 200;
 
     private LIMEKeyboardView mInputView = null;
-    private CandidateInInputViewContainer mCandidateInInputView = null;// Jeremy'12,5,3
+    private CandidateInInputViewContainer mCandidateInInputView = null;
+    // Lu V25.11 extra-keys area
+    private android.widget.Button mLuExtraToggle;
+    private android.widget.Button mLuResendBtn;
+    private android.widget.Button mLuUndoBtn; // Lu V25.11.3
+    private android.view.View mLuExtraArea;
+    private boolean mLuExtraOpen = false;
+    private String mLuExtraSideBuilt = null;// Jeremy'12,5,3
     private boolean mFixedCandidateViewOn; // Jeremy'12,5,3
     private CandidateView mCandidateView = null;
     private CandidateView mCandidateViewInInputView = null;
@@ -392,6 +399,42 @@ public class LIMEService extends InputMethodService implements
         }
         initialViewAndSwitcher(true);
         mKeyboardSwitcher.resetKeyboards(true);
+        // Lu V25.11.10: rebuild candidate row/extra keys for new width and
+        // cap keyboard height in landscape so bottom rows are not cut off.
+        try {
+            setupLuExtraKeys();
+            if (mCandidateInInputView != null) mCandidateInInputView.post(() -> {
+                try {
+                    android.view.View kb = mCandidateInInputView.findViewById(R.id.keyboard);
+                    int sh = getResources().getDisplayMetrics().heightPixels;
+                    int sw = getResources().getDisplayMetrics().widthPixels;
+                    if (kb != null && kb.getHeight() > 0) {
+                        // Lu V25.11.14: scaleY alone left layout/window
+                        // height unscaled: IME window covered app area
+                        // above the visually compressed keyboard and
+                        // insets mismatched, app scrolled on t swipe in
+                        // landscape. Match layout height to scaled
+                        // height so window = visual keyboard.
+                        Object tagH = kb.getTag();
+                        int naturalH = tagH instanceof Integer ? (Integer) tagH : kb.getHeight();
+                        kb.setTag(naturalH);
+                        float maxH = sh * 0.72f;
+                        float scale = sw > sh ? Math.min(1f, maxH / naturalH) : 1f;
+                        kb.setPivotY(0f); kb.setScaleY(scale);
+                        android.view.ViewGroup.LayoutParams klp = kb.getLayoutParams();
+                        if (klp != null) {
+                            klp.height = sw > sh ? (int)(naturalH * scale)
+                                    : android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+                            kb.setLayoutParams(klp);
+                        }
+                        CrashLog.write("LU landscape fit screen=" + sw + "x" + sh
+                            + " kbH=" + kb.getHeight() + " naturalH=" + naturalH
+                            + " scaleY=" + scale);
+                        setupLuExtraKeys(); // reposition toggle for scale
+                    }
+                } catch (Throwable e) { CrashLog.write("LU landscape fit exception " + e); }
+            });
+        } catch (Throwable e) { CrashLog.write("LU config rebuild exception " + e); }
         super.onConfigurationChanged(conf);
 
     }
@@ -465,7 +508,9 @@ public class LIMEService extends InputMethodService implements
                     + "super.onEvaluateFullscreenMode():" + super.onEvaluateFullscreenMode());
         // Jeremy '12,4,30 Turn off evaluation only for tablet and xhdpi phones
         // (required horizontal >900pts)
-        return !(displayHeight > max && this.getMaxWidth() > 900) && super.onEvaluateFullscreenMode();
+        // Lu V25.11.15: never fullscreen/extract mode. In landscape it
+        // resized/shifted the app on commit and t swipe.
+        return false;
     }
 
     /**
@@ -693,6 +738,12 @@ public class LIMEService extends InputMethodService implements
     @Override
     public void onComputeInsets(InputMethodService.Insets outInsets) {
         super.onComputeInsets(outInsets);
+        int sw2 = getResources().getDisplayMetrics().widthPixels;
+        int sh2 = getResources().getDisplayMetrics().heightPixels;
+        if (sw2 > sh2) CrashLog.write("LU ime insets landscape contentTop=" + outInsets.contentTopInsets
+            + " visibleTop=" + outInsets.visibleTopInsets
+            + " inputH=" + (mCandidateInInputView != null ? mCandidateInInputView.getHeight() : -1)
+            + " extraOpen=" + mLuExtraOpen);
         if (mCandidateView == null || mCandidateView == mCandidateViewInInputView)
             return;
 
@@ -718,7 +769,10 @@ public class LIMEService extends InputMethodService implements
         if (DEBUG)
             Log.i(TAG, "onStartInput()");
         super.onStartInputView(attribute, restarting);
+        luHistSwitch(attribute);
         initOnStartInput(attribute);
+        if (mCandidateInInputView != null && !luExtraSide().equals(mLuExtraSideBuilt))
+            setupLuExtraKeys();
     }
 
     @Override
@@ -727,7 +781,31 @@ public class LIMEService extends InputMethodService implements
         if (DEBUG)
             Log.i(TAG, "onStartInputView()");
         super.onStartInputView(attribute, restarting);
+        luHistSwitch(attribute);
         initOnStartInput(attribute);
+        if (mCandidateInInputView != null && !luExtraSide().equals(mLuExtraSideBuilt))
+            setupLuExtraKeys();
+    }
+
+
+    // Lu V25.11.17: in landscape, do NOT send composing text into the app.
+    // Log evidence V25.11.16: IME insets stable (contentTop=147 inputH=600)
+    // while app shifted down on composing and up on commit -- the app
+    // scrolls to keep the composing cursor visible in the small landscape
+    // viewport, then scrolls back when composing (letters) is replaced by
+    // one committed character. Composing stays visible in candidate bar.
+    private boolean mLuComposingSentToApp = false;
+    private void luSetComposingText(InputConnection ic, CharSequence text) {
+        if (ic == null) return;
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        boolean landscape = dm.widthPixels > dm.heightPixels;
+        if (landscape) {
+            if (mLuComposingSentToApp) { ic.setComposingText("", 1); mLuComposingSentToApp = false; }
+            CrashLog.write("LU composing landscape withheld len=" + text.length());
+            return;
+        }
+        ic.setComposingText(text, 1);
+        mLuComposingSentToApp = text.length() > 0;
     }
 
     public void commitText(String text) {
@@ -749,8 +827,212 @@ public class LIMEService extends InputMethodService implements
         ic.commitText(text, 1);
         ic.finishComposingText();
         ic.endBatchEdit();
+        luRecordCommit(text);
     }
 
+
+    // Lu V25.11: undo/redo/resend history. Only actions this IME itself
+    // commits/deletes are recorded; edits made inside the app (finger
+    // selection + app delete) are invisible and cannot be undone here.
+    private static class LuHist { boolean delete; String text; long time;
+        // Lu V25.11.6: count = original single-char steps merged into
+        // this entry; single = entry consists only of single-char steps
+        // (multi-char commits like date/voice/clipboard stay one step
+        // and never absorb neighbouring single chars).
+        int count=1; boolean single;
+        LuHist(boolean d,String t){delete=d;text=t;time=System.currentTimeMillis();
+            single = t.codePointCount(0,t.length())==1;} }
+    private final java.util.List<LuHist> mLuHist = new java.util.ArrayList<>();
+    private int mLuHistPos = 0; // entries [0,pos) are applied
+    private String mLuLastCommit = "";
+    private boolean mLuHistApplying = false;
+    // Lu V25.11.2: history persisted so Undo/Redo survive IME process
+    // restart (in-memory only history looked like "Redo does nothing"
+    // after the process was recycled). Stored Base64 lines in prefs.
+    private boolean mLuHistLoaded = false;
+    // Lu V25.11.21: history is isolated per app+field. A global history
+    // meant Undo in Google Keep would delete text typed in PureWriter
+    // (and Redo would insert PureWriter text into Keep). Legacy global
+    // lu_hist is intentionally NOT migrated into any app.
+    private String mLuHistKey = "";
+    private String luHistKeyFor(EditorInfo ei){
+        if(ei==null) return "unknown";
+        String pkg = ei.packageName==null?"unknown":ei.packageName;
+        return pkg + ":" + ei.fieldId;
+    }
+    private String luHistPref(String base){
+        return base + "_" + Integer.toHexString(mLuHistKey.hashCode());
+    }
+    public void luHistSwitch(EditorInfo ei){
+        String key = luHistKeyFor(ei);
+        if(key.equals(mLuHistKey) && mLuHistLoaded) return;
+        if(mLuHistLoaded && !mLuHistKey.isEmpty()) luHistSave();
+        mLuHistKey = key;
+        mLuHist.clear(); mLuHistPos = 0; mLuLastCommit = "";
+        mLuHistLoaded = false;
+        luHistLoad();
+        CrashLog.write("LU hist switch key=" + key + " size=" + mLuHist.size() + " pos=" + mLuHistPos);
+    }
+    private void luHistEnsureCurrent(){
+        try{ luHistSwitch(getCurrentInputEditorInfo()); }catch(Throwable ignored){}
+    }
+    private void luHistLoad(){
+        if(mLuHistLoaded) return; mLuHistLoaded = true;
+        try{
+            android.content.SharedPreferences sp =
+                android.preference.PreferenceManager.getDefaultSharedPreferences(this);
+            String raw = sp.getString(luHistPref("lu_hist"), "");
+            mLuLastCommit = sp.getString(luHistPref("lu_last_commit"), "");
+            if(raw != null && !raw.isEmpty()){
+                for(String line : raw.split("\n")){
+                    if(line.length() < 2) continue;
+                    String rest = line.substring(1); int cnt = 1;
+                    int colon = rest.indexOf(':');
+                    if(colon > 0){ try{ cnt = Integer.parseInt(rest.substring(0,colon)); }catch(Exception ignored){}
+                        rest = rest.substring(colon+1); }
+                    String t = new String(android.util.Base64.decode(
+                        rest, android.util.Base64.NO_WRAP), "UTF-8");
+                    LuHist h = new LuHist(line.charAt(0)=='D', t);
+                    h.count = Math.max(1,cnt); h.single = cnt>1 || h.single;
+                    mLuHist.add(h);
+                }
+            }
+            mLuHistPos = Math.min(sp.getInt(luHistPref("lu_hist_pos"), mLuHist.size()), mLuHist.size());
+            luHistCoalesceLegacy();
+            CrashLog.write("LU hist loaded size=" + mLuHist.size() + " pos=" + mLuHistPos);
+        }catch(Throwable e){ CrashLog.write("LU hist load exception " + e); }
+    }
+    private void luHistSave(){
+        try{
+            StringBuilder sb = new StringBuilder();
+            for(LuHist h : mLuHist){
+                if(sb.length()>0) sb.append('\n');
+                sb.append(h.delete?'D':'C').append(h.count).append(':')
+                  .append(android.util.Base64.encodeToString(
+                    h.text.getBytes("UTF-8"), android.util.Base64.NO_WRAP));
+            }
+            android.preference.PreferenceManager.getDefaultSharedPreferences(this).edit()
+                .putString(luHistPref("lu_hist"), sb.toString())
+                .putInt(luHistPref("lu_hist_pos"), mLuHistPos)
+                .putString(luHistPref("lu_last_commit"), mLuLastCommit).apply();
+        }catch(Throwable ignored){}
+    }
+    // Lu V25.11.29: grouping fix (V25.11.6 grouping went too far).
+    // Single-char commits from separate key presses are NEVER grouped,
+    // however fast they are typed: each key press is one Undo step.
+    // Whole-string commits (t-swipe date, voice, clipboard, related
+    // string) are one step. Only consecutive single-char DELETES merge
+    // into one step (no time limit, cap 50 chars).
+    private void luHistCoalesceLegacy(){
+        // Lu V25.11.29: persisted history from grouping versions may hold
+        // grouped single-char commits; split them back to one step per
+        // key press. Consecutive single-char deletes still merge
+        // (never across the applied/redo boundary at mLuHistPos).
+        try{
+            java.util.List<LuHist> out = new java.util.ArrayList<>();
+            int newPos = 0;
+            for(int i=0;i<mLuHist.size();i++){
+                LuHist h = mLuHist.get(i);
+                if(!h.delete && h.single && h.count>1){
+                    // grouped commit: expand per code point
+                    int idx=0;
+                    while(idx<h.text.length()){
+                        int cp=h.text.codePointAt(idx);
+                        String ch=new String(Character.toChars(cp));
+                        out.add(new LuHist(false,ch));
+                        idx+=Character.charCount(cp);
+                    }
+                } else {
+                    LuHist last = out.isEmpty()?null:out.get(out.size()-1);
+                    boolean boundary = (i==mLuHistPos);
+                    if(h.delete && last!=null && !boundary && last.delete
+                            && last.single && h.single
+                            && last.text.length() < 200){
+                        last.text = h.text+last.text;
+                        last.count += h.count;
+                    } else out.add(h);
+                }
+                if(i < mLuHistPos) newPos = out.size();
+            }
+            if(out.size()!=mLuHist.size())
+                CrashLog.write("LU hist regrouped "+mLuHist.size()+" -> "+out.size()+" pos "+mLuHistPos+" -> "+newPos);
+            mLuHist.clear(); mLuHist.addAll(out); mLuHistPos = newPos;
+        }catch(Throwable e){ CrashLog.write("LU hist coalesce exception "+e); }
+    }
+    private void luHistRecord(boolean delete, String text){
+        luHistLoad();
+        while(mLuHist.size()>mLuHistPos) mLuHist.remove(mLuHist.size()-1);
+        boolean single = text.codePointCount(0,text.length())==1;
+        LuHist last = mLuHist.isEmpty()?null:mLuHist.get(mLuHist.size()-1);
+        // Lu V25.11.29: only deletes group; commits never group.
+        if(delete && single && last!=null && last.delete && last.single
+                && last.text.length() < 50){
+            // Deletes remove backwards, so prepend to keep original
+            // order for Undo restore.
+            last.text = text+last.text;
+            last.count++; last.time = System.currentTimeMillis();
+        } else {
+            mLuHist.add(new LuHist(delete,text)); mLuHistPos++;
+            if(mLuHist.size()>200){ mLuHist.remove(0); mLuHistPos--; }
+        }
+        luHistSave();
+    }
+    public void luRecordCommit(String text){
+        if(mLuHistApplying || text==null || text.isEmpty()) return;
+        luHistEnsureCurrent(); luHistLoad();
+        mLuLastCommit = text;
+        luHistRecord(false,text);
+    }
+    private void luRecordDelete(String text){
+        if(mLuHistApplying || text==null || text.isEmpty()) return;
+        luHistEnsureCurrent();
+        luHistRecord(true,text);
+    }
+    public void luResend(){
+        luHistEnsureCurrent(); luHistLoad();
+        if(mLuLastCommit.isEmpty()){ Toast.makeText(this,"還沒有送出過的字",Toast.LENGTH_SHORT).show(); return; }
+        CrashLog.write("LU resend len="+mLuLastCommit.length());
+        commitText(mLuLastCommit);
+    }
+    public void luUndo(){ luUndoRedo(true); }
+    public void luRedo(){ luUndoRedo(false); }
+    private void luUndoRedo(boolean undo){
+        luHistEnsureCurrent(); luHistLoad();
+        InputConnection ic=getCurrentInputConnection();
+        CrashLog.write("LU " + (undo?"undo":"redo") + " request hist=" + mLuHist.size()
+            + " pos=" + mLuHistPos + " ic=" + (ic!=null));
+        if(ic==null) return;
+        if(undo && mLuHistPos<=0){ CrashLog.write("LU undo empty");
+            Toast.makeText(this,"沒有可退回的步驟（先打字或刪字，Undo 才有東西退）",Toast.LENGTH_SHORT).show(); return; }
+        if(!undo && mLuHistPos>=mLuHist.size()){ CrashLog.write("LU redo empty");
+            Toast.makeText(this,"沒有可往前的步驟，先按候選列的 Undo 退一步",Toast.LENGTH_SHORT).show(); return; }
+        LuHist h = undo ? mLuHist.get(mLuHistPos-1) : mLuHist.get(mLuHistPos);
+        mLuHistApplying=true;
+        try{
+            boolean remove = undo ? !h.delete : h.delete;
+            if(remove){
+                CharSequence before=ic.getTextBeforeCursor(h.text.length(),0);
+                if(before==null || !before.toString().equals(h.text)){
+                    // Cursor is not right after the recorded text (other
+                    // app/document/position): refuse, never delete
+                    // arbitrary text of the same length.
+                    CrashLog.write("LU "+(undo?"undo":"redo")+" refused mismatch len="+h.text.length()+" key="+mLuHistKey);
+                    Toast.makeText(this,"游標不在上次打字的位置，不退回，避免刪錯字",Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                ic.deleteSurroundingText(h.text.length(),0);
+            } else {
+                ic.commitText(h.text,1);
+            }
+        } finally { mLuHistApplying=false; }
+        mLuHistPos += undo?-1:1;
+        luHistSave();
+        StringBuilder pv=new StringBuilder();
+        for(int i=Math.max(0,mLuHistPos-3);i<Math.min(mLuHist.size(),mLuHistPos+2);i++){
+            LuHist e=mLuHist.get(i); if(pv.length()>0)pv.append(',');
+            pv.append(i==mLuHistPos?"|":"").append(e.delete?"D":"C").append(e.text.length()).append('x').append(e.count); }
+        CrashLog.write("LU "+(undo?"undo":"redo")+" applied type="+(h.delete?"delete":"commit")+" len="+h.text.length()+" group="+h.count+" pos="+mLuHistPos+"/"+mLuHist.size()+" steps=["+pv+"]");
+    }
     /**
      * Initialization for IM and softkeybaords, and also choose wring lanaguage mode
      * according the input attrubute in editorInfo
@@ -1351,9 +1633,15 @@ public class LIMEService extends InputMethodService implements
                 setInputConnectionMetaStateAsCurrentMetaKeyKeyListenerState();
                 if (!mEnglishOnly) { // Jeremy '12,4,29 use mEnglishOnly instead of onIM
                     if (hasCandidatesShown) { // Replace isCandidateShown() with hasCandidatesShown by Jeremy '12,5,6
-                        // To block a real enter after suggestion selection. We have to
-                        // return true in OnKeyUp();
+                        boolean hadComposing = mComposing.length() > 0;
                         if (pickHighlightedCandidate()) {
+                            if (hadComposing) {
+                                // Commit composing AND let the real Enter
+                                // through to the editor (newline/action).
+                                CrashLog.write("LU enter composing commit+newline physical");
+                                hasEnterProcessed = false;
+                                break;
+                            }
                             hasEnterProcessed = true;
                             return true;
                         } else {
@@ -1504,6 +1792,7 @@ public class LIMEService extends InputMethodService implements
                 if (s != null) {
                     clearSuggestions();
                     getCurrentInputConnection().commitText(s, 0);
+                    luRecordCommit(s);
                     hasSymbolEntered = true;
                     if (hasMenuPress)
                         hasMenuProcessed = true;
@@ -1744,6 +2033,7 @@ public class LIMEService extends InputMethodService implements
                         if (mLIMEPref.getHanCovertOption() == 0) {
                             if (ic != null)
                                 ic.commitText(wordToCommit, firstMatchedLength);
+                            luRecordCommit(wordToCommit);
                             if (mLIMEPref.shouldShowTypedWord()) {
                                 candidateHintAddWord(wordToCommit);
                             }
@@ -1766,8 +2056,11 @@ public class LIMEService extends InputMethodService implements
 
                                 mLIMEPref.setParameter("han_notify_interval", now.getTimeInMillis());
                             }
-                            if (ic != null)
-                                ic.commitText(SearchSrv.hanConvert(wordToCommit), firstMatchedLength);
+                            if (ic != null) {
+                                String converted = SearchSrv.hanConvert(wordToCommit);
+                                ic.commitText(converted, firstMatchedLength);
+                                luRecordCommit(converted);
+                            }
                         }
 
                         // Art '30,Sep,2011 when show related then clear composing
@@ -1819,7 +2112,7 @@ public class LIMEService extends InputMethodService implements
                                 if (mComposing.length() > 0) { // Jeremy '12,7,11 only fetch remaining composing when
                                                                // length >0
                                     if (ic != null && mPredictionOn)
-                                        ic.setComposingText(mComposing, 1);
+                                        luSetComposingText(ic, mComposing);
                                     shouldUpdateCandidates = true;
                                 }
                             }
@@ -1863,14 +2156,16 @@ public class LIMEService extends InputMethodService implements
                         }
 
                     } else {
-                        if (ic != null)
-                            ic.commitText(mComposing,
-                                    mComposing.length());
+                        if (ic != null) {
+                            ic.commitText(mComposing, mComposing.length());
+                            luRecordCommit(mComposing.toString());
+                        }
 
                     }
                 } else { // English mode or composing code or English run-time suggestion
                     if (ic != null) {
                         ic.commitText(mComposing, mComposing.length());
+                        luRecordCommit(mComposing.toString());
                         if (!mEnglishOnly)
                             clearComposing(false);
                     }
@@ -1879,6 +2174,7 @@ public class LIMEService extends InputMethodService implements
 
             } else if (LIMEUtilities.isUnicodeSurrogate(selectedCandidate.getWord())) { // Jeremy '15,7,16
                 ic.commitText(selectedCandidate.getWord(), 1);
+                luRecordCommit(selectedCandidate.getWord());
                 clearComposing(false);
             }
         } catch (Exception e) {
@@ -2095,29 +2391,25 @@ public class LIMEService extends InputMethodService implements
             // Log key + length only: the string may be an e-mail address.
             CrashLog.write("BOTTOM long-press " + letter + " len="
                     + (custom == null ? 0 : custom.trim().length()));
-            if (custom != null && !custom.trim().isEmpty()) {
-                InputConnection ic = getCurrentInputConnection();
-                if (ic != null) {
-                    ic.beginBatchEdit();
-                    if (mComposing.length() > 0) {
-                        ic.commitText(mComposing.toString(), 1);
-                        mComposing.setLength(0);
-                        resetTempEnglishWord();
-                        clearSuggestions();
-                    }
-                    ic.commitText(custom.trim(), 1);
-                    ic.finishComposingText();
-                    ic.endBatchEdit();
-                }
-            }
+            if (custom != null && !custom.trim().isEmpty()) commitText(custom.trim());
         } else if (primaryCode == -201 || primaryCode == -202 || primaryCode == '(' || primaryCode == ')') { // Lu V15: J/L long-press parens, custom codes like timestamp -200, direct commit
             String paren = (primaryCode == -201 || primaryCode == '(') ? "(" : ")";
             CrashLog.write("PAREN commit " + paren + " code=" + primaryCode);
             commitText(paren);
         } else if (primaryCode == -203 || primaryCode == -204 || primaryCode == -205) { // Lu V20: U/O/P long-press @ _ -, direct commit like parens/time
             commitText(primaryCode == -203 ? "@" : primaryCode == -204 ? "_" : "-");
-        } else if (primaryCode == -200) { // Lu V1: T long-press timestamp YYYYMMDDHHMM
-            commitText(new java.text.SimpleDateFormat("yyyyMMddHHmm", java.util.Locale.US).format(new java.util.Date()));
+        } else if (primaryCode == -200 || primaryCode == -220 || primaryCode == -221) {
+            // Lu: t long-press/swipe timestamp is ONE commit = ONE
+            // history step; Undo must retract the whole string.
+            String fmt = primaryCode == -200 ? "yyyyMMddHHmm"
+                    : primaryCode == -220 ? "yyyyMMdd" : "HHmm";
+            String ts = new java.text.SimpleDateFormat(fmt, java.util.Locale.US).format(new java.util.Date());
+            CrashLog.write("LU t-commit code=" + primaryCode + " len=" + ts.length() + " one-step");
+            commitText(ts);
+        } else if (primaryCode == -222 || primaryCode == -223 || primaryCode == -224) {
+            // Lu V25.11.25: Shift swipe-up / long-press / swipe-down = caps lock
+            luCapsLockOn(primaryCode == -222 ? "shift-swipe-up"
+                    : primaryCode == -223 ? "shift-long-press" : "shift-swipe-down");
         } else if (primaryCode == LIMEBaseKeyboard.KEYCODE_DELETE) {
             handleBackspace();
         } else if (primaryCode == LIMEBaseKeyboard.KEYCODE_SHIFT) {
@@ -2182,7 +2474,17 @@ public class LIMEService extends InputMethodService implements
                 queryDispatcher.awaitCompletion(300);
             }
 
-            if (hasCandidatesShown) { // Replace isCandidateShown() with hasCandidatesShown by Jeremy '12,5,6
+            if (primaryCode == MY_KEYCODE_ENTER && mEnglishOnly) {
+                // English letters commit immediately; candidates are only
+                // predictions. Picking one here commits prediction + space
+                // (cursor moves right, no newline) -- Lu's double-Enter.
+                // Enter in English mode = newline/action directly.
+                resetTempEnglishWord();
+                clearSuggestions();
+                CrashLog.write("LU enter english newline");
+                sendKeyChar('\n');
+            } else if (hasCandidatesShown) { // Replace isCandidateShown() with hasCandidatesShown by Jeremy '12,5,6
+                boolean hadComposing = mComposing.length() > 0;
                 if (!pickHighlightedCandidate()) {// Jeremy '12,5,11 fixed for not sedning related.
                     if (mComposing.length() == 0)
                         hideCandidateView();
@@ -2191,6 +2493,12 @@ public class LIMEService extends InputMethodService implements
                     mComposing.setLength(0);
                     sendKeyChar((char) primaryCode);
 
+                } else if (primaryCode == MY_KEYCODE_ENTER && hadComposing) {
+                    // Lu: l + Enter = commit l AND newline in one press.
+                    // sendKeyChar('\n') sends KEYCODE_ENTER; the editor
+                    // decides newline vs its IME action.
+                    CrashLog.write("LU enter composing commit+newline");
+                    sendKeyChar('\n');
                 }
 
             } else {
@@ -2606,6 +2914,7 @@ public class LIMEService extends InputMethodService implements
             // commitTyped(ic);
         }
         ic.commitText(text, 1);
+        luRecordCommit(text.toString());
         // ic.commitText(text, 0);
 
         ic.endBatchEdit();
@@ -2662,7 +2971,7 @@ public class LIMEService extends InputMethodService implements
                     mComposing.append(keyString);
                     InputConnection ic = getCurrentInputConnection();
                     if (ic != null && mPredictionOn)
-                        ic.setComposingText(keyString, 1);
+                        luSetComposingText(ic, keyString);
                 }
             }
 
@@ -3018,10 +3327,16 @@ public class LIMEService extends InputMethodService implements
                 }
 
                 if (committedCandidate != null && hasMappingList) {
-                    list.addAll(luChainCandidates);
+                    // Lu V25.11: first 3 normal candidates stay reachable,
+                    // then related long strings, then the rest.
+                    java.util.List<Mapping> normal = new LinkedList<>();
                     if (!committedCandidate.isEmojiRecord() && !committedCandidate.isChinesePunctuationSymbolRecord()) {
-                        list.addAll(SearchSrv.getRelatedPhrase(committedCandidate.getWord(), getAllRecords));
+                        normal.addAll(SearchSrv.getRelatedPhrase(committedCandidate.getWord(), getAllRecords));
                     }
+                    int head = Math.min(3, normal.size());
+                    list.addAll(normal.subList(0, head));
+                    list.addAll(luChainCandidates);
+                    if (normal.size() > head) list.addAll(normal.subList(head, normal.size()));
 
                     if (list.size() > 0) {
 
@@ -3368,7 +3683,7 @@ public class LIMEService extends InputMethodService implements
         if (length > 1) {
             mComposing.delete(length - 1, length);
             if (ic != null && mPredictionOn)
-                ic.setComposingText(mComposing, 1);
+                luSetComposingText(ic, mComposing);
             updateCandidates();
         } else if (length == 1) {
             // Jeremy '12,4, 21 force clear the last characacter in composing
@@ -3397,6 +3712,21 @@ public class LIMEService extends InputMethodService implements
                     }
 
                 }
+                // Lu V25.11: read what will be deleted (selection first,
+                // else char before cursor) so Undo can restore it.
+                try {
+                    CharSequence sel = ic != null ? ic.getSelectedText(0) : null;
+                    if (sel != null && sel.length() > 0) luRecordDelete(sel.toString());
+                    else if (ic != null) {
+                        CharSequence before = ic.getTextBeforeCursor(2, 0);
+                        if (before != null && before.length() > 0) {
+                            int n = before.length();
+                            int start = n - 1;
+                            if (n >= 2 && Character.isSurrogatePair(before.charAt(n-2), before.charAt(n-1))) start = n - 2;
+                            luRecordDelete(before.subSequence(start, n).toString());
+                        }
+                    }
+                } catch (Throwable ignored) {}
                 keyDownUp(KeyEvent.KEYCODE_DEL, false);
                 candidateHintDeleteWord();
 
@@ -3412,7 +3742,11 @@ public class LIMEService extends InputMethodService implements
 
         if (DEBUG)
             Log.i(TAG, "setCandidateViewShown():" + shown);
-        super.setCandidatesViewShown(shown);
+        // Lu V25.11.16: candidates live inside input view; showing the
+        // separate framework candidates window added IME height in
+        // landscape and scrolled the app on composing/candidate show.
+        super.setCandidatesViewShown(mFixedCandidateViewOn ? false : shown);
+        CrashLog.write("LU candidatesViewShown fixed=" + mFixedCandidateViewOn + " shown=" + shown);
 
         if (DEBUG && mCandidateViewStandAlone != null)
             Log.i(TAG, "isCandidateViewShown:" + mCandidateViewStandAlone.isShown());
@@ -3426,6 +3760,13 @@ public class LIMEService extends InputMethodService implements
             return;
         }
 
+        if (mCapsLock) { // Lu V25.11.22: tap Shift unlocks caps lock
+            toggleCapsLock();
+            mHasShift = false;
+            if (mInputView != null) mInputView.setShifted(false);
+            CrashLog.write("LU caps lock off tap-shift");
+            return;
+        }
         if (mKeyboardSwitcher.isAlphabetMode()) {
             // Alphabet keyboard
             checkToggleCapsLock();
@@ -3462,6 +3803,7 @@ public class LIMEService extends InputMethodService implements
         try {
             if (mComposing != null && mComposing.length() > 0) {
                 getCurrentInputConnection().commitText(mComposing, 1);
+                luRecordCommit(mComposing.toString());
                 finishComposing();
             }
         } catch (Exception e) {
@@ -3542,6 +3884,447 @@ public class LIMEService extends InputMethodService implements
     }
 
     @SuppressLint("InflateParams")
+
+    private String luExtraSide() {
+        return android.preference.PreferenceManager.getDefaultSharedPreferences(this)
+                .getString("lu_extra_side", "right");
+    }
+    // Lu V25.11: 開/合 button beside mic + expandable extra keys in the
+    // half of the screen the thumb can reach (right default, left mirror).
+    // Lu V25.11.22: Google Form feedback URL, fill in after Lu creates form.
+    static final String LU_FEEDBACK_FORM_URL = ""; // TODO Lu Google Form
+    private void luCapsLockOn(String how) {
+        if (!mCapsLock) toggleCapsLock();
+        mHasShift = true;
+        if (mInputView != null) { mInputView.setShifted(true); mInputView.invalidateAllKeys(); }
+        CrashLog.write("LU caps lock on " + how);
+    }
+    private PopupWindow mLuAboutPopup;
+    private void luShowAboutFeedback() {
+        // Lu V25.11.29: extra-area button only DISPLAYS about content
+        // inside the IME (PopupWindow on the IME window, same route as
+        // the voice banner). It must not jump to the IME app home /
+        // activity while the user is typing in another app; feedback
+        // entry is the IME app home \u95dc\u65bc/\u56de\u994b button.
+        try {
+            float density = getResources().getDisplayMetrics().density;
+            int pad = (int)(16*density);
+            android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+            box.setOrientation(android.widget.LinearLayout.VERTICAL);
+            box.setPadding(pad, pad, pad, pad);
+            android.graphics.drawable.GradientDrawable bg =
+                new android.graphics.drawable.GradientDrawable();
+            bg.setColor(0xF22D2D2D); bg.setCornerRadius(16*density);
+            box.setBackground(bg);
+            android.widget.TextView tv = new android.widget.TextView(this);
+            tv.setTextColor(0xFFF0F0F0); tv.setTextSize(15);
+            tv.setText("HLO\u7248\u840a\u59c6\u8f38\u5165\u6cd5 HLO V25.11.30\n"
+                + "\u4f5c\u8005\uff1aHLO\n"
+                + "\u4e0a\u6e38\uff1aSweet LIME (plateaukao/sweetlime)\n"
+                + "\u6388\u6b0a\uff1aGPL\n"
+                + "Threads\uff1a@neil.lo\n\n"
+                + "\u8981\u56de\u994b\u6539\u9032\u5efa\u8b70\uff0c\u8acb\u6253\u958b\u8f38\u5165\u6cd5 App\uff0c"
+                + "\u5728\u9996\u9801\u6309\u300c\u95dc\u65bc / \u56de\u994b\u300d\u9032\u5165\u56de\u994b\u6d41\u7a0b\u3002");
+            box.addView(tv);
+            android.widget.Button close = new android.widget.Button(this);
+            close.setText("\u95dc\u9589"); close.setAllCaps(false);
+            close.setTextColor(0xFFF0F0F0); close.setBackgroundColor(0xFF3A3A3A);
+            close.setOnClickListener(v -> {
+                if (mLuAboutPopup != null) mLuAboutPopup.dismiss();
+            });
+            android.widget.LinearLayout.LayoutParams clp =
+                new android.widget.LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+            clp.gravity = android.view.Gravity.RIGHT;
+            clp.topMargin = (int)(8*density);
+            box.addView(close, clp);
+            if (mLuAboutPopup != null && mLuAboutPopup.isShowing()) mLuAboutPopup.dismiss();
+            int w = (int)(getResources().getDisplayMetrics().widthPixels * 0.88f);
+            mLuAboutPopup = new PopupWindow(box, w,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT, false);
+            mLuAboutPopup.setInputMethodMode(PopupWindow.INPUT_METHOD_NOT_NEEDED);
+            android.view.View anchor = getWindow() != null && getWindow().getWindow() != null
+                    ? getWindow().getWindow().getDecorView() : mInputView;
+            int kbH = mCandidateInInputView != null ? mCandidateInInputView.getHeight()
+                    : (int)(320*density);
+            if (kbH <= 0) kbH = (int)(320*density);
+            mLuAboutPopup.showAtLocation(anchor,
+                android.view.Gravity.CENTER_HORIZONTAL | android.view.Gravity.BOTTOM,
+                0, kbH + (int)(12*density));
+            CrashLog.write("LU about display-only popup shown in IME");
+        } catch (Throwable e) {
+            CrashLog.write("LU about feedback exception " + e);
+            android.widget.Toast.makeText(this,
+                "\u95dc\u65bc\u986f\u793a\u5931\u6557",
+                android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+    private void setupLuExtraKeys() {
+        if (mCandidateInInputView == null) return;
+        try {
+            if (mLuExtraToggle != null && mLuExtraToggle.getParent() instanceof android.view.ViewGroup)
+                ((android.view.ViewGroup) mLuExtraToggle.getParent()).removeView(mLuExtraToggle);
+            if (mLuExtraArea != null && mLuExtraArea.getParent() instanceof android.view.ViewGroup)
+                ((android.view.ViewGroup) mLuExtraArea.getParent()).removeView(mLuExtraArea);
+            final boolean left = "left".equals(luExtraSide());
+            mLuExtraSideBuilt = luExtraSide();
+            float density = getResources().getDisplayMetrics().density;
+            // Lu V25.11.11: candidate row proportions confirmed by Lu,
+            // key width (screen/10) as unit basis. Toggle portrait 1.1
+            // keyW, landscape 0.75 keyW; mic = toggle, Resend = 1.5x
+            // toggle, Undo = 1.25x toggle. Clipboard bubble fixed width
+            // showing 5 Chinese chars (measured below), rest blank.
+            int screenW = getResources().getDisplayMetrics().widthPixels;
+            int screenH = getResources().getDisplayMetrics().heightPixels;
+            boolean landscape = screenW > screenH;
+            int keyW = screenW / 10;
+            int toggleW = (int)(keyW * (landscape ? 0.75f : 1.1f));
+            int micW = toggleW;
+            int resendW = (int)(toggleW * 1.5f), undoW = (int)(toggleW * 1.25f);
+            CrashLog.write("LU candidate row screen=" + screenW + "x" + screenH
+                + " landscape=" + landscape + " keyW=" + keyW
+                + " toggle=" + toggleW + " mic=" + micW
+                + " resend=" + resendW + " undo=" + undoW
+                + " side=" + luExtraSide());
+            android.view.View bar = mCandidateInInputView.findViewById(R.id.candidate_bar);
+            mLuExtraToggle = new android.widget.Button(mThemeContext != null ? mThemeContext : this);
+            mLuExtraToggle.setText(mLuExtraOpen ? "合" : "開");
+            mLuExtraToggle.setTextColor(0xFFFFFFFF);
+            mLuExtraToggle.setTextSize(16);
+            android.graphics.drawable.GradientDrawable tbg = new android.graphics.drawable.GradientDrawable();
+            tbg.setColor(0xFFB45A1E); tbg.setCornerRadius(10 * density);
+            mLuExtraToggle.setBackground(tbg);
+            mLuExtraToggle.setMinWidth(toggleW); mLuExtraToggle.setMinHeight(0);
+            mLuExtraToggle.setPadding(0,0,0,0);
+            // Lu V25.11.18: toggle click listener was lost when the
+            // button was rebuilt/moved back beside mic (button created
+            // with no OnClickListener, so taps did nothing and no log).
+            // Reference mLuExtraArea at click time (built after toggle).
+            mLuExtraToggle.setClickable(true);
+            mLuExtraToggle.setFocusable(false);
+            mLuExtraToggle.setOnClickListener(v -> {
+                mLuExtraOpen = !mLuExtraOpen;
+                if (mLuExtraArea != null)
+                    mLuExtraArea.setVisibility(mLuExtraOpen ? View.VISIBLE : View.GONE);
+                mLuExtraToggle.setText(mLuExtraOpen ? "\u5408" : "\u958b");
+                CrashLog.write("LU toggle click extraOpen=" + mLuExtraOpen
+                    + " side=" + luExtraSide());
+                if (mCandidateInInputView != null) mCandidateInInputView.requestLayout();
+            });
+            // Lu V25.11.16: toggle back in candidate row beside mic
+            // (beside A/L blocked half that key). Added to overlay frame below.
+            // Lu V25.11.1: Resend fixed in candidate row between clipboard
+            // bubble and mic (靠右: right edge fixed, bubble extends left;
+            // 靠左: mirrored to left side). Width fixed so variable bubble
+            // width never pushes it.
+            if (mLuResendBtn != null && mLuResendBtn.getParent() instanceof android.view.ViewGroup)
+                ((android.view.ViewGroup) mLuResendBtn.getParent()).removeView(mLuResendBtn);
+            if (mLuUndoBtn != null && mLuUndoBtn.getParent() instanceof android.view.ViewGroup)
+                ((android.view.ViewGroup) mLuUndoBtn.getParent()).removeView(mLuUndoBtn);
+            mLuResendBtn = new android.widget.Button(mThemeContext != null ? mThemeContext : this);
+            mLuResendBtn.setText("Resend"); mLuResendBtn.setAllCaps(false);
+            mLuResendBtn.setTextColor(0xFFF0F0F0); mLuResendBtn.setTextSize(14);
+            android.graphics.drawable.GradientDrawable rbg = new android.graphics.drawable.GradientDrawable();
+            rbg.setColor(0xFF3A3230); rbg.setCornerRadius(999f); rbg.setStroke(1, 0xFF6B5D58);
+            mLuResendBtn.setBackground(rbg);
+            mLuResendBtn.setMinWidth(0); mLuResendBtn.setMinHeight(0); mLuResendBtn.setPadding(0,0,0,0);
+            mLuResendBtn.setOnClickListener(v -> luResend());
+            android.view.View pasteBtn = mCandidateInInputView.findViewById(R.id.candidate_paste);
+            if (pasteBtn != null && pasteBtn.getParent() instanceof android.widget.FrameLayout) {
+                android.widget.FrameLayout frame = (android.widget.FrameLayout) pasteBtn.getParent();
+                android.widget.FrameLayout.LayoutParams rlp = new android.widget.FrameLayout.LayoutParams(
+                        resendW, (int)(40*density));
+                rlp.gravity = android.view.Gravity.CENTER_VERTICAL
+                        | (left ? android.view.Gravity.LEFT : android.view.Gravity.RIGHT);
+                // Lu V25.11.3: order clipboard | Resend | Undo | mic.
+                // Undo visible first (Undo, then Redo in extra area).
+                // Lu V25.11.12: mic mirrored too (靠左 order 開|mic|Resend|Undo|clipboard).
+                if (left) rlp.leftMargin = toggleW + micW + (int)(12*density); else rlp.rightMargin = undoW + micW + toggleW + (int)(16*density);
+                mLuResendBtn.setLayoutParams(rlp);
+                frame.addView(mLuResendBtn);
+                mLuUndoBtn = new android.widget.Button(mThemeContext != null ? mThemeContext : this);
+                mLuUndoBtn.setText("Undo"); mLuUndoBtn.setAllCaps(false);
+                mLuUndoBtn.setTextColor(0xFFF0F0F0); mLuUndoBtn.setTextSize(14);
+                android.graphics.drawable.GradientDrawable ubg = new android.graphics.drawable.GradientDrawable();
+                ubg.setColor(0xFF3A3230); ubg.setCornerRadius(999f); ubg.setStroke(1, 0xFF6B5D58);
+                mLuUndoBtn.setBackground(ubg);
+                mLuUndoBtn.setMinWidth(0); mLuUndoBtn.setMinHeight(0); mLuUndoBtn.setPadding(0,0,0,0);
+                mLuUndoBtn.setOnClickListener(v -> {
+                    luHistLoad();
+                    CrashLog.write("LU undo-button tap hist=" + mLuHist.size() + " pos=" + mLuHistPos);
+                    luUndo();
+                });
+                android.widget.FrameLayout.LayoutParams ulp = new android.widget.FrameLayout.LayoutParams(
+                        undoW, (int)(40*density));
+                ulp.gravity = android.view.Gravity.CENTER_VERTICAL
+                        | (left ? android.view.Gravity.LEFT : android.view.Gravity.RIGHT);
+                if (left) ulp.leftMargin = toggleW + micW + resendW + (int)(16*density); else ulp.rightMargin = micW + toggleW + (int)(12*density);
+                mLuUndoBtn.setLayoutParams(ulp);
+                frame.addView(mLuUndoBtn);
+                // Lu V25.11.11: clipboard bubble fixed width = 5 Chinese
+                // chars of text + icon + drawable padding + oval-end
+                // padding, ellipsized, fixed position; never squeezes
+                // Resend/Undo/mic. Remaining row space stays blank.
+                android.widget.FrameLayout.LayoutParams plp =
+                        (android.widget.FrameLayout.LayoutParams) pasteBtn.getLayoutParams();
+                int clipW = (int)(160*density);
+                if (pasteBtn instanceof android.widget.TextView) {
+                    android.widget.TextView ptv = (android.widget.TextView) pasteBtn;
+                    float fiveChars = ptv.getPaint().measureText("\u570b\u570b\u570b\u570b\u570b");
+                    int iconW = (int)(20*density);
+                    android.graphics.drawable.Drawable[] cd = ptv.getCompoundDrawables();
+                    if (cd != null && cd[0] != null && cd[0].getIntrinsicWidth() > 0)
+                        iconW = cd[0].getIntrinsicWidth();
+                    clipW = (int)Math.ceil(fiveChars) + iconW + ptv.getCompoundDrawablePadding()
+                            + ptv.getPaddingLeft() + ptv.getPaddingRight();
+                    ptv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    ptv.setSingleLine(true);
+                    ptv.setMinWidth(0);
+                    ptv.setMaxWidth(clipW);
+                }
+                plp.width = clipW;
+                CrashLog.write("LU clipboard fixedW=" + clipW + " keyW=" + keyW
+                    + " ratio=" + String.format(java.util.Locale.US, "%.2f", clipW/(float)keyW));
+                if (left) {
+                    plp.gravity = android.view.Gravity.CENTER_VERTICAL | android.view.Gravity.LEFT;
+                    plp.leftMargin = toggleW + micW + resendW + undoW + (int)(20*density);
+                    plp.rightMargin = 0;
+                } else {
+                    plp.gravity = android.view.Gravity.CENTER_VERTICAL | android.view.Gravity.RIGHT;
+                    plp.leftMargin = 0;
+                    plp.rightMargin = resendW + undoW + micW + toggleW + (int)(20*density);
+                }
+                // Pin mic (candidate_right) to frame right edge: layer full
+                // width + candidate view takes remaining space.
+                android.view.View layer = mCandidateInInputView.findViewById(R.id.skinCandidateLayer);
+                if (layer != null) {
+                    android.view.ViewGroup.LayoutParams llp = layer.getLayoutParams();
+                    llp.width = android.view.ViewGroup.LayoutParams.MATCH_PARENT;
+                    layer.setLayoutParams(llp);
+                }
+                android.view.View cand = mCandidateInInputView.findViewById(R.id.candidatesView);
+                if (cand != null && cand.getLayoutParams() instanceof android.widget.LinearLayout.LayoutParams) {
+                    android.widget.LinearLayout.LayoutParams clp =
+                        (android.widget.LinearLayout.LayoutParams) cand.getLayoutParams();
+                    clp.width = 0; clp.weight = 1f;
+                    cand.setLayoutParams(clp);
+                }
+                // Lu V25.11.12: mic (candidate_right) was inside
+                // skinCandidateLayer LinearLayout, so in landscape靠右 it
+                // could be pushed/clipped out of sight and in靠左 it stayed
+                // at far right (never mirrored). Move its parent into the
+                // overlay FrameLayout with explicit gravity/margin like
+                // Resend/Undo:靠右 pinned to frame right edge (just left of
+                // toggle),靠左 pinned to frame left edge (just right of
+                // toggle). Visibility still driven by container
+                // requestLayout via mButtonRightExpand.
+                android.view.View micBtn = mCandidateInInputView.findViewById(R.id.candidate_right);
+                android.view.View micParent = mCandidateInInputView.findViewById(R.id.candidate_right_parent);
+                if (micBtn != null) {
+                    android.view.ViewGroup.LayoutParams mlp = micBtn.getLayoutParams();
+                    mlp.width = micW; mlp.height = android.view.ViewGroup.LayoutParams.MATCH_PARENT;
+                    micBtn.setLayoutParams(mlp);
+                    micBtn.setPadding(0,0,0,0);
+                    micBtn.setRotation(0f); micBtn.setScaleX(1f); micBtn.setScaleY(1f);
+                    micBtn.setVisibility(View.VISIBLE);
+                }
+                if (micParent != null) {
+                    if (micParent.getParent() instanceof android.view.ViewGroup)
+                        ((android.view.ViewGroup) micParent.getParent()).removeView(micParent);
+                    android.widget.FrameLayout.LayoutParams mplp = new android.widget.FrameLayout.LayoutParams(
+                            micW, android.view.ViewGroup.LayoutParams.MATCH_PARENT);
+                    mplp.gravity = android.view.Gravity.CENTER_VERTICAL
+                            | (left ? android.view.Gravity.LEFT : android.view.Gravity.RIGHT);
+                    if (left) mplp.leftMargin = toggleW + (int)(8*density); else mplp.rightMargin = toggleW + (int)(8*density);
+                    micParent.setLayoutParams(mplp);
+                    frame.addView(micParent);
+                    final android.view.View mp = micParent;
+                    mp.post(() -> CrashLog.write("LU mic pos side=" + luExtraSide()
+                        + " landscape=" + landscape + " left=" + mp.getLeft()
+                        + " right=" + mp.getRight() + " w=" + mp.getWidth()
+                        + " vis=" + mp.getVisibility()
+                        + " frameW=" + frame.getWidth()));
+                }
+                // Reserve candidate area beside toggle+mic/expand so
+                // composing/candidates show directly both sides (靠左
+                // first items were hidden under left overlay buttons).
+                if (layer != null && layer.getLayoutParams() instanceof android.widget.FrameLayout.LayoutParams) {
+                    android.widget.FrameLayout.LayoutParams llp2 =
+                        (android.widget.FrameLayout.LayoutParams) layer.getLayoutParams();
+                    int reserve = toggleW + micW + (int)(12*density);
+                    llp2.leftMargin = left ? reserve : 0;
+                    llp2.rightMargin = left ? 0 : reserve;
+                    layer.setLayoutParams(llp2);
+                    final android.view.View fl = layer;
+                    fl.post(() -> CrashLog.write("LU candidate area side=" + luExtraSide()
+                        + " left=" + fl.getLeft() + " right=" + fl.getRight()
+                        + " w=" + fl.getWidth() + " reserve=" + reserve
+                        + " frameW=" + frame.getWidth()));
+                }
+                android.widget.FrameLayout.LayoutParams tlp2 = new android.widget.FrameLayout.LayoutParams(
+                        toggleW, (int)(40*density));
+                tlp2.gravity = android.view.Gravity.CENTER_VERTICAL
+                        | (left ? android.view.Gravity.LEFT : android.view.Gravity.RIGHT);
+                if (left) tlp2.leftMargin = (int)(4*density); else tlp2.rightMargin = (int)(4*density);
+                mLuExtraToggle.setLayoutParams(tlp2);
+                frame.addView(mLuExtraToggle);
+                mLuExtraToggle.bringToFront();
+                CrashLog.write("LU toggle side=" + luExtraSide() + " beside mic w=" + toggleW);
+                pasteBtn.setLayoutParams(plp);
+            }
+            mCandidateInInputView.luResendButton = mLuResendBtn;
+            mCandidateInInputView.luUndoButton = mLuUndoBtn;
+            // extra area: two rows, keys only in the reachable half
+            android.widget.LinearLayout area = new android.widget.LinearLayout(this);
+            area.setOrientation(android.widget.LinearLayout.VERTICAL);
+            area.setBackgroundColor(0xFF151515);
+            String[][] rows = left
+                ? new String[][]{{"Page","\u2195","\u2191","Redo"},{"\u2190","\u2193","\u2192"}}
+                : new String[][]{{"Redo","\u2191","Page\n\u2195"},{"\u2190","\u2193","\u2192"}};
+            // build rows explicitly to keep labels exact
+            java.util.List<java.util.List<String>> rowLabels = new java.util.ArrayList<>();
+            if (left) {
+                rowLabels.add(java.util.Arrays.asList("Page\n\u2195", "\u2191", "Redo\n\u2195"));
+            } else {
+                rowLabels.add(java.util.Arrays.asList("Redo\n\u2195", "\u2191", "Page\n\u2195"));
+            }
+            rowLabels.add(java.util.Arrays.asList("\u2190", "\u2193", "\u2192"));
+            boolean firstRow = true;
+            for (java.util.List<String> row : rowLabels) {
+                android.widget.LinearLayout r = new android.widget.LinearLayout(this);
+                r.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+                // Lu V25.11.13: version in empty half (spacer height was 1px, text clipped invisible in V25.11.12) of extra area so Lu
+                // can tell which build the keyboard is, without covering
+                // any button (spacer side: left when靠右, right when靠左).
+                android.view.View spacer;
+                if (firstRow) {
+                    // Lu V25.11.22: empty half holds version + emoji entry
+                    // + about/feedback entry (users rarely open home).
+                    // Lu V25.11.23: two rows so version+emoji+about all
+                    // fit empty half (single row overflowed, about clipped).
+                    android.widget.LinearLayout emptyHalf = new android.widget.LinearLayout(this);
+                    emptyHalf.setOrientation(android.widget.LinearLayout.VERTICAL);
+                    android.widget.TextView ver = new android.widget.TextView(this);
+                    ver.setText("HLO V25.11.30");
+                    ver.setTextColor(0xFFE8E8E8); ver.setTextSize(13); ver.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                    ver.setSingleLine(true);
+                    int vp = (int)(6*density);
+                    ver.setPadding(vp, (int)(2*density), vp, 0);
+                    emptyHalf.addView(ver, new android.widget.LinearLayout.LayoutParams(
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT, (int)(18*density)));
+                    android.widget.LinearLayout btnRow = new android.widget.LinearLayout(this);
+                    btnRow.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+                    android.widget.Button emojiBtn = new android.widget.Button(this);
+                    emojiBtn.setText("\uD83D\uDE00"); emojiBtn.setAllCaps(false);
+                    emojiBtn.setTextSize(16); emojiBtn.setMinWidth(0); emojiBtn.setMinHeight(0);
+                    emojiBtn.setPadding(0,0,0,0);
+                    emojiBtn.setBackgroundColor(0xFF2D2D2D);
+                    emojiBtn.setOnClickListener(v -> {
+                        CrashLog.write("LU emoji entry extra-area");
+                        showEmojiPanel();
+                    });
+                    android.widget.LinearLayout.LayoutParams elp = new android.widget.LinearLayout.LayoutParams(
+                        (int)(52*density), (int)(32*density));
+                    elp.setMargins((int)(4*density),0,(int)(4*density),(int)(2*density));
+                    btnRow.addView(emojiBtn, elp);
+                    android.widget.Button aboutBtn = new android.widget.Button(this);
+                    aboutBtn.setText("\u95dc\u65bc/\u56de\u994b"); aboutBtn.setAllCaps(false);
+                    aboutBtn.setTextColor(0xFFF0F0F0); aboutBtn.setTextSize(13);
+                    aboutBtn.setSingleLine(true);
+                    aboutBtn.setMinWidth(0); aboutBtn.setMinHeight(0);
+                    aboutBtn.setPadding(0,0,0,0);
+                    aboutBtn.setBackgroundColor(0xFF2D2D2D);
+                    aboutBtn.setOnClickListener(v -> luShowAboutFeedback());
+                    android.widget.LinearLayout.LayoutParams alp = new android.widget.LinearLayout.LayoutParams(
+                        0, (int)(32*density), 1f);
+                    alp.setMargins(0,0,(int)(4*density),(int)(2*density));
+                    btnRow.addView(aboutBtn, alp);
+                    emptyHalf.addView(btnRow, new android.widget.LinearLayout.LayoutParams(
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT, (int)(34*density)));
+                    spacer = emptyHalf;
+                } else {
+                    spacer = new android.view.View(this);
+                }
+                if (firstRow) {
+                    final android.view.View fv = spacer;
+                    fv.post(() -> CrashLog.write("LU version view text=HLO V25.11.30"
+                        + " left=" + fv.getLeft() + " top=" + fv.getTop()
+                        + " w=" + fv.getWidth() + " h=" + fv.getHeight()
+                        + " vis=" + fv.getVisibility() + " side=" + luExtraSide()));
+                }
+                firstRow = false;
+                r.addView(spacer, new android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+                java.util.List<String> ordered = left ? row : row;
+                android.widget.LinearLayout keys = new android.widget.LinearLayout(this);
+                keys.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+                for (String label : ordered) keys.addView(luExtraButton(label, density));
+                if (left) { r.removeView(spacer); r.addView(keys); r.addView(spacer, new android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.MATCH_PARENT, 1f)); }
+                else r.addView(keys);
+                area.addView(r);
+            }
+            area.setVisibility(mLuExtraOpen ? View.VISIBLE : View.GONE);
+            mLuExtraArea = area;
+            mCandidateInInputView.addView(area, 1);
+            CrashLog.write("LU extra keys built side=" + luExtraSide());
+        } catch (Throwable e) {
+            CrashLog.write("LU extra keys setup exception " + e);
+        }
+    }
+    private android.widget.Button luExtraButton(final String label, float density) {
+        android.widget.Button b = new android.widget.Button(this);
+        b.setText(label); b.setAllCaps(false);
+        b.setTextColor(0xFFF0F0F0); b.setTextSize(label.length()>3?15:20);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0xFF2D2D2D); bg.setCornerRadius(12*density);
+        b.setBackground(bg); b.setMinWidth(0); b.setMinHeight(0); b.setPadding(0,0,0,0);
+        int keyW = getResources().getDisplayMetrics().widthPixels / 10;
+        int w = (int)(keyW * 1.55f); // 1.55 key widths
+        CrashLog.write("LU extra button keyW=" + keyW + " w=" + w);
+        boolean land = getResources().getDisplayMetrics().widthPixels
+                > getResources().getDisplayMetrics().heightPixels;
+        android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(w, (int)((land?38:52)*density));
+        lp.setMargins((int)(3*density),(int)(3*density),(int)(3*density),(int)(3*density));
+        b.setLayoutParams(lp);
+        if (label.startsWith("Redo")) {
+            final float[] downY = new float[1];
+            b.setOnTouchListener((v, ev) -> {
+                if (ev.getAction() == android.view.MotionEvent.ACTION_DOWN) { downY[0]=ev.getY(); return true; }
+                if (ev.getAction() == android.view.MotionEvent.ACTION_UP) {
+                    float dy = ev.getY() - downY[0];
+                    CrashLog.write("LU redo-key dy=" + (int)dy + " thresh=" + (int)(12*density));
+                    if (dy > 12*density) luUndo(); else luRedo();
+                    return true;
+                }
+                return true;
+            });
+        } else if (label.startsWith("Page")) {
+            final float[] downY = new float[1];
+            b.setOnTouchListener((v, ev) -> {
+                if (ev.getAction() == android.view.MotionEvent.ACTION_DOWN) { downY[0]=ev.getY(); return true; }
+                if (ev.getAction() == android.view.MotionEvent.ACTION_UP) {
+                    float dy = ev.getY() - downY[0];
+                    // Lu V25.11.2: tap = PageDown, swipe up = PageUp,
+                    // swipe down = PageDown.
+                    int code = dy < -12*density ? KeyEvent.KEYCODE_PAGE_UP
+                             : KeyEvent.KEYCODE_PAGE_DOWN;
+                    CrashLog.write("LU page dy=" + (int)dy + " code=" + code);
+                    keyDownUp(code, false);
+                    return true;
+                }
+                return true;
+            });
+        } else {
+            b.setOnClickListener(v -> {
+                if ("\u2191".equals(label)) keyDownUp(KeyEvent.KEYCODE_DPAD_UP, false);
+                else if ("\u2193".equals(label)) keyDownUp(KeyEvent.KEYCODE_DPAD_DOWN, false);
+                else if ("\u2190".equals(label)) keyDownUp(KeyEvent.KEYCODE_DPAD_LEFT, false);
+                else if ("\u2192".equals(label)) keyDownUp(KeyEvent.KEYCODE_DPAD_RIGHT, false);
+            });
+        }
+        return b;
+    }
+
     private void initialViewAndSwitcher(boolean forceRecreate) {
         if (DEBUG)
             Log.i(TAG, "initialViewAndSwitcher() mKeyboardThemeIndex = " + mKeyboardThemeIndex
@@ -3592,6 +4375,7 @@ public class LIMEService extends InputMethodService implements
                 hasDistinctMultitouch = mInputView.hasDistinctMultitouch();
                 mInputView.setHardwareAcceleratedDrawingEnabled(mIsHardwareAcceleratedDrawingEnabled);
                 mCandidateInInputView.initViews();
+                setupLuExtraKeys();
                 mCandidateViewInInputView = mCandidateInInputView.findViewById(R.id.candidatesView);
                 mCandidateViewInInputView.setService(this);
 
@@ -3866,7 +4650,7 @@ public class LIMEService extends InputMethodService implements
                 mComposing.append((char) primaryCode);
                 // InputConnection ic=getCurrentInputConnection();
                 if (ic != null && mPredictionOn)
-                    ic.setComposingText(mComposing, 1);
+                    luSetComposingText(ic, mComposing);
                 updateCandidates();
                 // misMatched = mComposing.toString();
             } else if (!hasSymbolMapping && !hasNumberMapping // Jeremy '11,10.19 fixed to bypass number key in et26 and
@@ -3879,7 +4663,7 @@ public class LIMEService extends InputMethodService implements
                 mComposing.append((char) primaryCode);
                 // InputConnection ic=getCurrentInputConnection();
                 if (ic != null && mPredictionOn)
-                    ic.setComposingText(mComposing, 1);
+                    luSetComposingText(ic, mComposing);
                 updateCandidates();
                 // misMatched = mComposing.toString();
             } else if (!hasSymbolMapping
@@ -3889,7 +4673,7 @@ public class LIMEService extends InputMethodService implements
                 mComposing.append((char) primaryCode);
                 // InputConnection ic=getCurrentInputConnection();
                 if (ic != null && mPredictionOn)
-                    ic.setComposingText(mComposing, 1);
+                    luSetComposingText(ic, mComposing);
                 updateCandidates();
                 // misMatched = mComposing.toString();
             } else if (hasSymbolMapping
@@ -3901,7 +4685,7 @@ public class LIMEService extends InputMethodService implements
                 mComposing.append((char) primaryCode);
                 // InputConnection ic=getCurrentInputConnection();
                 if (ic != null && mPredictionOn)
-                    ic.setComposingText(mComposing, 1);
+                    luSetComposingText(ic, mComposing);
                 updateCandidates();
                 // misMatched = mComposing.toString();
             } else if (hasSymbolMapping && !hasNumberMapping && activeIM.equals("array")
@@ -3915,7 +4699,7 @@ public class LIMEService extends InputMethodService implements
                 mComposing.append((char) primaryCode);
                 // InputConnection ic=getCurrentInputConnection();
                 if (ic != null && mPredictionOn)
-                    ic.setComposingText(mComposing, 1);
+                    luSetComposingText(ic, mComposing);
                 updateCandidates();
                 // misMatched = mComposing.toString();
             } else if (hasSymbolMapping
@@ -3927,7 +4711,7 @@ public class LIMEService extends InputMethodService implements
                 mComposing.append((char) primaryCode);
                 // InputConnection ic=getCurrentInputConnection();
                 if (ic != null && mPredictionOn)
-                    ic.setComposingText(mComposing, 1);
+                    luSetComposingText(ic, mComposing);
                 updateCandidates();
                 // misMatched = mComposing.toString();
 
@@ -3935,8 +4719,10 @@ public class LIMEService extends InputMethodService implements
 
                 pickHighlightedCandidate(); // check here.
 
-                if (ic != null)
+                if (ic != null) {
                     ic.commitText(String.valueOf((char) primaryCode), 1);
+                    luRecordCommit(String.valueOf((char) primaryCode));
+                }
                 // Jeremy '12,4,21
                 finishComposing();
             }
@@ -3968,6 +4754,7 @@ public class LIMEService extends InputMethodService implements
 
             getCurrentInputConnection().commitText(
                     String.valueOf((char) primaryCode), 1);
+            luRecordCommit(String.valueOf((char) primaryCode));
         }
 
         if (!(!hasPhysicalKeyPressed && hasDistinctMultitouch))
@@ -4089,16 +4876,16 @@ public class LIMEService extends InputMethodService implements
             // Log.i("EMOJI-commit:", tempEnglishList.size() + "");
 
             if (this.tempEnglishList.get(index).isEmojiRecord()) {
-                if (ic != null)
-                    ic.commitText(
-                            this.tempEnglishList.get(index).getWord() + " ", 1);
+                if (ic != null) {
+                    String w = this.tempEnglishList.get(index).getWord() + " ";
+                    ic.commitText(w, 1); luRecordCommit(w);
+                }
             } else {
-                if (ic != null)
-                    ic.commitText(
-                            this.tempEnglishList.get(index).getWord()
-                                    .substring(tempEnglishWord.length())
-                                    + " ",
-                            1);
+                if (ic != null) {
+                    String w = this.tempEnglishList.get(index).getWord()
+                            .substring(tempEnglishWord.length()) + " ";
+                    ic.commitText(w, 1); luRecordCommit(w);
+                }
             }
 
             resetTempEnglishWord();
@@ -4156,7 +4943,12 @@ public class LIMEService extends InputMethodService implements
     public void doVibrateSound(int primaryCode) {
         if (DEBUG)
             Log.i(TAG, "doVibrateSound()");
-        if (mLIMEPref.getVibrateOnKeyPressed()) {
+        // Lu V25.11.7: vibration switch on home HLO版自訂, default
+        // OFF. Double vibration on t swipe: onPress at touch-down
+        // vibrates, sliding into the key above fires onPress again.
+        boolean luVibrate = android.preference.PreferenceManager
+                .getDefaultSharedPreferences(this).getBoolean("lu_vibrate", false);
+        if (luVibrate && mLIMEPref.getVibrateOnKeyPressed()) {
             long duration = mLIMEPref.getVibrateLevel();
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 mVibrator.vibrate(VibrationEffect.createOneShot(duration, VibrationEffect.DEFAULT_AMPLITUDE));
@@ -4330,8 +5122,13 @@ public class LIMEService extends InputMethodService implements
             View anchor = getWindow() != null && getWindow().getWindow() != null
                     ? getWindow().getWindow().getDecorView() : mInputView;
             if (anchor != null) {
+                // Lu V25.11: banner above the keyboard, not covering keys,
+                // so he can keep typing while long-listening.
+                int kbH = mCandidateInInputView != null ? mCandidateInInputView.getHeight()
+                        : (mInputView != null ? mInputView.getHeight() : (int)(320*density));
+                if (kbH <= 0) kbH = (int)(320*density);
                 mVoicePopup.showAtLocation(anchor, Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM,
-                        0, (int) (180 * density));
+                        0, kbH + (int) (12 * density));
             }
             startVoiceSegment(generation);
         } catch (Throwable e) {
@@ -4402,7 +5199,7 @@ public class LIMEService extends InputMethodService implements
                     mVoiceConsecutiveErrors = 0;
                     if (!text.isEmpty()) {
                         InputConnection ic = getCurrentInputConnection();
-                        if (ic != null) ic.commitText(text, 1);
+                        if (ic != null) { ic.commitText(text, 1); luRecordCommit(text); }
                         else CrashLog.write("MIC onResults but no InputConnection");
                     }
                     // Segment done is not session done: keep listening
@@ -4483,9 +5280,48 @@ public class LIMEService extends InputMethodService implements
         }
         try { if (mSpeechRecognizer != null) { mSpeechRecognizer.destroy(); mSpeechRecognizer = null; } }
         catch (Throwable ignored) {}
-        try { if (mVoicePopup != null) { mVoicePopup.dismiss(); mVoicePopup = null; } }
-        catch (Throwable ignored) {}
+        try {
+            if (mVoicePopup != null) {
+                if (mVoicePopup.getContentView() != null) {
+                    mVoicePopup.getContentView().setVisibility(View.GONE);
+                    mVoicePopup.getContentView().setBackground(null);
+                }
+                mVoicePopup.dismiss(); mVoicePopup = null;
+            }
+        } catch (Throwable ignored) {}
         mVoiceText = null;
+        // Lu V25.11.10: mic icon stayed tilted and a white strip remained
+        // above keyboard after voice. Reset transform, repaint container.
+        try {
+            if (mCandidateInInputView != null) {
+                android.view.View micBtn = mCandidateInInputView.findViewById(R.id.candidate_right);
+                if (micBtn != null) {
+                    micBtn.animate().cancel();
+                    micBtn.setRotation(0f); micBtn.setRotationX(0f); micBtn.setRotationY(0f);
+                    micBtn.setScaleX(1f); micBtn.setScaleY(1f);
+                    micBtn.setTranslationX(0f); micBtn.setTranslationY(0f);
+                    micBtn.invalidate();
+                }
+                mCandidateInInputView.setBackgroundColor(0xFF151515);
+                mCandidateInInputView.invalidate();
+                if (getWindow() != null && getWindow().getWindow() != null)
+                    getWindow().getWindow().getDecorView().invalidate();
+            }
+        } catch (Throwable e) { CrashLog.write("MIC reset transform exception " + e); }
+        // Lu V25.11 mic bug: after tapping the popup to finish, the
+        // candidate row (mic + clipboard bubble) stayed gone. Force the
+        // container to recompute button visibility.
+        try {
+            setCandidatesViewShown(true);
+            if (mCandidateInInputView != null) {
+                mCandidateInInputView.post(() -> {
+                    mCandidateInInputView.refreshLuButtons();
+                    mCandidateInInputView.requestLayout();
+                    mCandidateInInputView.invalidate();
+                    CrashLog.write("MIC candidate row restored after voice");
+                });
+            }
+        } catch (Throwable e) { CrashLog.write("MIC restore exception " + e); }
     }
 
     private static class KeyboardTheme {
@@ -4617,6 +5453,7 @@ public class LIMEService extends InputMethodService implements
         try {
             if (mComposing != null && mComposing.length() > 0) {
                 getCurrentInputConnection().commitText(mComposing, 1);
+                luRecordCommit(mComposing.toString());
                 finishComposing();
             }
         } catch (Exception e) {

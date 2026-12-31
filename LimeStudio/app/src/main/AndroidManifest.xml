@@ -75,6 +75,10 @@
             android:name="net.toload.main.hd.VoicePermissionActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity
+            android:name="net.toload.main.hd.AboutFeedbackActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.Dialog" />
 
         <!-- LIME Services -->
         <service

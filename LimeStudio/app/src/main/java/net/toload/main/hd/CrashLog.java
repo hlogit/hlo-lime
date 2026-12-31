@@ -51,9 +51,19 @@ import java.util.Locale;
  *  (5) failures are retried once with a fresh Uri lookup instead of
  *  being silently swallowed. Never throws. */
 public final class CrashLog {
-    public static final String VERSION = "HLO V25.10";
+    public static final String VERSION = "HLO V25.11.30";
     private static final String LOG_NAME = "lime-log.txt";
     private static final String PREFS_URI_KEY = "log_uri_lime_log_txt";
+    // V25.11.5 log rotation (Lu: Linux logrotate style): when
+    // lime-log.txt exceeds 2MB, shift lime-log-9.txt -> lime-log-10.txt
+    // (old -10 deleted) ... lime-log-1.txt -> lime-log-2.txt,
+    // lime-log.txt -> lime-log-1.txt, then start a fresh lime-log.txt.
+    // At most 10 rotated files are kept.
+    private static final long MAX_LOG_BYTES = 2L * 1024 * 1024;
+    private static final int KEEP_ROTATED = 10;
+    // Throttle the size check: first write of the process, then only
+    // after another 64KB has been written through this process.
+    private static long bytesSinceSizeCheck = Long.MAX_VALUE / 2;
     private static Context appContext;
     private static boolean installed;
     private static boolean ready;
@@ -133,6 +143,22 @@ public final class CrashLog {
         try {
             File parent = file.getParentFile();
             if (parent != null && !parent.exists()) parent.mkdirs();
+            // Same 2MB rotation for the backup copies, so they cannot
+            // grow without bound either.
+            if (file.exists() && file.length() >= MAX_LOG_BYTES && parent != null) {
+                new File(parent, rotatedName(KEEP_ROTATED)).delete();
+                for (int n = KEEP_ROTATED - 1; n >= 1; n--) {
+                    File src = new File(parent, rotatedName(n));
+                    if (src.exists()) {
+                        new File(parent, rotatedName(n + 1)).delete();
+                        src.renameTo(new File(parent, rotatedName(n + 1)));
+                    }
+                }
+                new File(parent, rotatedName(1)).delete();
+                if (!file.renameTo(new File(parent, rotatedName(1)))) {
+                    new FileOutputStream(file, false).close();
+                }
+            }
             FileOutputStream out = new FileOutputStream(file, true);
             out.write(bytes);
             out.flush();
@@ -173,67 +199,241 @@ public final class CrashLog {
         return null;
     }
 
+
+    private static boolean isTrashed(ContentResolver resolver, Uri uri) {
+        if (Build.VERSION.SDK_INT < 30) return false;
+        Cursor cursor = null;
+        try {
+            cursor = resolver.query(uri,
+                    new String[]{MediaStore.Downloads.IS_TRASHED},
+                    null, null, null);
+            if (cursor != null && cursor.moveToFirst()) return cursor.getInt(0) != 0;
+        } catch (Throwable ignored) {
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+        return true; // unreadable cached Uri: do not trust it
+    }
+
     private static boolean writeToDownloads(byte[] bytes) {
         if (appContext == null || Build.VERSION.SDK_INT < 29) return false;
         try {
             ContentResolver resolver = appContext.getContentResolver();
             android.content.SharedPreferences prefs =
                     appContext.getSharedPreferences("lu_log", 0);
-            // Drop stale keys from renamed-log builds (V25.1/V25.2):
-            // their Uri points at lime-log-v251.txt, not lime-log.txt.
             if (prefs.contains("log_uri_v251")) {
                 prefs.edit().remove("log_uri_v251").commit();
             }
-            if (cachedUri == null) {
-                String cached = prefs.getString(PREFS_URI_KEY, null);
-                if (cached != null) {
-                    try { cachedUri = Uri.parse(cached); }
-                    catch (Throwable ignored) { cachedUri = null; }
-                }
-            }
-            // Only reuse a cached Uri if it really is lime-log.txt;
-            // otherwise writes silently land in a differently-named file.
-            if (cachedUri != null && !cachedUriChecked) {
-                cachedUriChecked = true;
-                if (!LOG_NAME.equals(displayName(resolver, cachedUri))) {
-                    cachedUri = null;
-                    prefs.edit().remove(PREFS_URI_KEY).commit();
-                }
-            }
-            if (cachedUri != null && appendToUri(resolver, cachedUri, bytes)) {
+            Uri uri = resolveLogUri(resolver, prefs);
+            if (uri == null) return false;
+            uri = maybeRotate(resolver, prefs, uri);
+            if (uri == null) return false;
+            if (appendToUri(resolver, uri, bytes)) {
+                bytesSinceSizeCheck += bytes.length;
                 return true;
             }
-            // Cached Uri missing or dead: forget it and resolve afresh.
+            // Append failed (Uri died): forget it and resolve afresh once.
             cachedUri = null;
-            Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
-            Uri uri = null;
-            Cursor cursor = resolver.query(collection,
-                    new String[]{MediaStore.Downloads._ID},
-                    MediaStore.Downloads.DISPLAY_NAME + "=?",
-                    new String[]{LOG_NAME},
+            prefs.edit().remove(PREFS_URI_KEY).commit();
+            uri = resolveLogUri(resolver, prefs);
+            if (uri == null) return false;
+            boolean ok = appendToUri(resolver, uri, bytes);
+            if (ok) bytesSinceSizeCheck += bytes.length;
+            return ok;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /** Resolve the lime-log.txt Uri: verified cached Uri, else look up
+     *  by name (un-trashing a deleted entry so the fixed name comes
+     *  back instead of a "(1)" copy), else insert a new file. */
+    private static Uri resolveLogUri(ContentResolver resolver,
+                                     android.content.SharedPreferences prefs) {
+        if (cachedUri == null) {
+            String cached = prefs.getString(PREFS_URI_KEY, null);
+            if (cached != null) {
+                try { cachedUri = Uri.parse(cached); }
+                catch (Throwable ignored) { cachedUri = null; }
+            }
+        }
+        // Only reuse a cached Uri if it really is lime-log.txt;
+        // verify EVERY write (Lu deleted the file while the IME
+        // process stayed alive in V25.11.1 and no new file appeared).
+        if (cachedUri != null) {
+            cachedUriChecked = true;
+            // Lu V25.11.13: a trashed entry keeps DISPLAY_NAME, so name
+            // check passed and appends went into the trash, invisible
+            // in Download ("log not saved again"). Reject trashed.
+            if (!LOG_NAME.equals(displayName(resolver, cachedUri))
+                    || isTrashed(resolver, cachedUri)) {
+                cachedUri = null;
+                prefs.edit().remove(PREFS_URI_KEY).commit();
+            }
+        }
+        if (cachedUri != null) return cachedUri;
+        Uri uri = findDownloadsEntry(resolver, LOG_NAME, true);
+        if (uri == null) uri = insertDownloadsEntry(resolver, LOG_NAME);
+        if (uri == null) return null;
+        prefs.edit().putString(PREFS_URI_KEY, uri.toString()).commit();
+        cachedUri = uri;
+        cachedUriChecked = true;
+        return uri;
+    }
+
+    /** Find a non-trashed Download entry by display name. If only a
+     *  trashed entry exists and untrash is set, un-trash it (fixed
+     *  name comes back, no "(1)" duplicate); otherwise return null. */
+    private static Uri findDownloadsEntry(ContentResolver resolver,
+                                          String name, boolean untrash) {
+        Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+        Uri trashedUri = null;
+        Cursor cursor = null;
+        try {
+            cursor = resolver.query(collection,
+                    new String[]{MediaStore.Downloads._ID,
+                            Build.VERSION.SDK_INT >= 30 ? MediaStore.Downloads.IS_TRASHED : MediaStore.Downloads._ID},
+                    MediaStore.Downloads.DISPLAY_NAME + "=? AND "
+                            + MediaStore.Downloads.RELATIVE_PATH + " LIKE ?",
+                    new String[]{name, Environment.DIRECTORY_DOWNLOADS + "%"},
                     MediaStore.Downloads.DATE_MODIFIED + " DESC");
             if (cursor != null) {
-                if (cursor.moveToFirst()) {
-                    uri = Uri.withAppendedPath(collection,
+                while (cursor.moveToNext()) {
+                    Uri u = Uri.withAppendedPath(collection,
                             String.valueOf(cursor.getLong(0)));
+                    boolean trashed = Build.VERSION.SDK_INT >= 30 && cursor.getInt(1) != 0;
+                    if (!trashed) return u;
+                    if (trashedUri == null) trashedUri = u;
                 }
-                cursor.close();
             }
-            if (uri == null) {
-                ContentValues values = new ContentValues();
-                values.put(MediaStore.Downloads.DISPLAY_NAME, LOG_NAME);
-                values.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
-                values.put(MediaStore.Downloads.RELATIVE_PATH,
-                        Environment.DIRECTORY_DOWNLOADS);
-                uri = resolver.insert(collection, values);
+        } catch (Throwable ignored) {
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+        if (untrash && trashedUri != null && Build.VERSION.SDK_INT >= 30) {
+            try {
+                ContentValues un = new ContentValues();
+                un.put(MediaStore.Downloads.IS_TRASHED, 0);
+                if (resolver.update(trashedUri, un, null, null) > 0) return trashedUri;
+            } catch (Throwable ignored) {}
+        }
+        return null;
+    }
+
+    private static Uri insertDownloadsEntry(ContentResolver resolver, String name) {
+        try {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Downloads.DISPLAY_NAME, name);
+            values.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
+            values.put(MediaStore.Downloads.RELATIVE_PATH,
+                    Environment.DIRECTORY_DOWNLOADS);
+            return resolver.insert(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /** Delete every Download entry with this name, trashed included,
+     *  so a later rename/insert takes the exact name (no "(1)"). */
+    private static void deleteDownloadsEntries(ContentResolver resolver, String name) {
+        Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+        Cursor cursor = null;
+        try {
+            cursor = resolver.query(collection,
+                    new String[]{MediaStore.Downloads._ID},
+                    MediaStore.Downloads.DISPLAY_NAME + "=? AND "
+                            + MediaStore.Downloads.RELATIVE_PATH + " LIKE ?",
+                    new String[]{name, Environment.DIRECTORY_DOWNLOADS + "%"},
+                    null);
+            if (cursor != null) {
+                while (cursor.moveToNext()) {
+                    try {
+                        resolver.delete(Uri.withAppendedPath(collection,
+                                String.valueOf(cursor.getLong(0))), null, null);
+                    } catch (Throwable ignored) {}
+                }
             }
-            if (uri == null) return false;
-            // commit(), not apply(): the Uri must survive the process
-            // being killed right after this write (IME switches do that).
-            prefs.edit().putString(PREFS_URI_KEY, uri.toString()).commit();
-            cachedUri = uri;
-            cachedUriChecked = true;
-            return appendToUri(resolver, uri, bytes);
+        } catch (Throwable ignored) {
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+    }
+
+    private static long uriSize(ContentResolver resolver, Uri uri) {
+        Cursor cursor = null;
+        try {
+            cursor = resolver.query(uri,
+                    new String[]{MediaStore.Downloads.SIZE}, null, null, null);
+            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) {
+                return cursor.getLong(0);
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+        return -1;
+    }
+
+    private static String rotatedName(int n) {
+        return "lime-log-" + n + ".txt";
+    }
+
+    /** If lime-log.txt is over 2MB, rotate logrotate-style and return
+     *  the Uri of the fresh lime-log.txt; otherwise return uri as-is.
+     *  Size is checked throttled (first write, then every 64KB). */
+    private static Uri maybeRotate(ContentResolver resolver,
+                                   android.content.SharedPreferences prefs,
+                                   Uri uri) {
+        if (bytesSinceSizeCheck < 64 * 1024) return uri;
+        bytesSinceSizeCheck = 0;
+        long size = uriSize(resolver, uri);
+        if (size < MAX_LOG_BYTES) return uri;
+        // Shift down: delete -10, rename -9->-10 ... -1->-2, main->-1.
+        // Free each target name first (trashed included) so MediaStore
+        // renames take the exact name instead of "lime-log-1 (1).txt".
+        deleteDownloadsEntries(resolver, rotatedName(KEEP_ROTATED));
+        for (int n = KEEP_ROTATED - 1; n >= 1; n--) {
+            Uri src = findDownloadsEntry(resolver, rotatedName(n), false);
+            if (src == null) continue;
+            deleteDownloadsEntries(resolver, rotatedName(n + 1));
+            renameEntry(resolver, src, rotatedName(n + 1));
+        }
+        deleteDownloadsEntries(resolver, rotatedName(1));
+        boolean renamed = renameEntry(resolver, uri, rotatedName(1));
+        Uri fresh;
+        if (renamed) {
+            deleteDownloadsEntries(resolver, LOG_NAME);
+            fresh = insertDownloadsEntry(resolver, LOG_NAME);
+        } else {
+            // Rename failed (e.g. file not owned by us): truncate in
+            // place so the log still cannot grow without bound.
+            try {
+                OutputStream out = resolver.openOutputStream(uri, "wt");
+                if (out != null) out.close();
+            } catch (Throwable ignored) {}
+            fresh = uri;
+        }
+        if (fresh == null) fresh = uri;
+        cachedUri = fresh;
+        cachedUriChecked = true;
+        prefs.edit().putString(PREFS_URI_KEY, fresh.toString()).commit();
+        String stamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
+                .format(new Date());
+        appendToUri(resolver, fresh, ("[" + stamp + "] [" + VERSION
+                + "] LOG rotated: previous lime-log.txt was " + size
+                + " bytes (>=2MB), shifted to lime-log-1.txt, keep -1..-"
+                + KEEP_ROTATED + "\n").getBytes(StandardCharsets.UTF_8));
+        return fresh;
+    }
+
+    private static boolean renameEntry(ContentResolver resolver, Uri uri,
+                                       String newName) {
+        try {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Downloads.DISPLAY_NAME, newName);
+            if (resolver.update(uri, values, null, null) <= 0) return false;
+            return newName.equals(displayName(resolver, uri));
         } catch (Throwable ignored) {
             return false;
         }

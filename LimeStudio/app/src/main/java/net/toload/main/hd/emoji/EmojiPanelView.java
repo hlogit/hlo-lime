@@ -93,8 +93,11 @@ public class EmojiPanelView extends LinearLayout {
             4454,   // symbols   🏧 ..
     };
 
+    // Lu V25.11.26: fruit is its own visible tab right after smileys;
+    // it was prepended inside food, Lu could not find it.
     private static final int[] CATEGORY_LABELS = {
             R.string.emoji_tab_smileys,
+            R.string.emoji_tab_fruit,
             R.string.emoji_tab_people,
             R.string.emoji_tab_animals,
             R.string.emoji_tab_plants,
@@ -146,6 +149,23 @@ public class EmojiPanelView extends LinearLayout {
             for (EmojiConverter.EmojiItem item : emoji)
                 mCategories.get(categoryOf(item.firstId)).add(item.value);
         }
+        // Lu V25.11.24: ensure common Unicode fruit emoji lead the food
+        // category (emoji.db predates mango/kiwi/coconut/blueberry).
+        String[] luFruitEmoji = {"\uD83C\uDF4E","\uD83C\uDF4C","\uD83C\uDF47","\uD83C\uDF53",
+            "\uD83C\uDF4A","\uD83C\uDF4B","\uD83C\uDF49","\uD83C\uDF4D","\uD83E\uDD6D",
+            "\uD83C\uDF51","\uD83C\uDF50","\uD83C\uDF52","\uD83E\uDD5D","\uD83E\uDD65",
+            "\uD83C\uDF48","\uD83E\uDED0","\uD83C\uDF4F","\uD83E\uDD51"};
+        java.util.List<String> food = mCategories.get(4);
+        for (int i = luFruitEmoji.length - 1; i >= 0; i--) {
+            food.remove(luFruitEmoji[i]);
+            food.add(0, luFruitEmoji[i]);
+        }
+        // Lu V25.11.26: own fruit category inserted after smileys so the
+        // tab labelled fruit is visible without hunting inside food.
+        java.util.List<String> fruit = new ArrayList<>(java.util.Arrays.asList(luFruitEmoji));
+        mCategories.add(1, fruit);
+        net.toload.main.hd.CrashLog.write("LU emoji categories tabs=" + CATEGORY_LABELS.length
+            + " fruit=" + fruit.size() + " food=" + food.size());
         loadRecents();
 
         int panelBackground;
@@ -194,8 +214,32 @@ public class EmojiPanelView extends LinearLayout {
             mTabViews.add(tabView);
         }
         tabScroll.addView(tabColumn);
-        content.addView(tabScroll, new LinearLayout.LayoutParams(
+        // Lu V25.11.27: tab column scrolls but nothing said so; a fixed
+        // bottom scroll-hint arrow (own row, never covering tabs) shows
+        // more categories below. Tapping it scrolls the column down.
+        LinearLayout tabSide = new LinearLayout(context);
+        tabSide.setOrientation(VERTICAL);
+        tabSide.setBackgroundColor(mTabBackground);
+        tabSide.addView(tabScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.0f));
+        TextView scrollHint = new TextView(context);
+        scrollHint.setText("\u25bc");
+        scrollHint.setTextColor(mTextColor);
+        scrollHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        scrollHint.setGravity(Gravity.CENTER);
+        scrollHint.setBackgroundColor(mTabBackground);
+        scrollHint.setContentDescription("more emoji categories below");
+        scrollHint.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) {
+                tabScroll.smoothScrollBy(0, dp(44) * 3);
+                net.toload.main.hd.CrashLog.write("LU emoji tab scroll hint tapped");
+            }
+        });
+        tabSide.addView(scrollHint, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(28)));
+        content.addView(tabSide, new LinearLayout.LayoutParams(
                 dp(64), ViewGroup.LayoutParams.MATCH_PARENT));
+        net.toload.main.hd.CrashLog.write("LU emoji tab scroll hint shown");
 
         mAdapter = new EmojiGridAdapter();
         mGrid = new GridView(context);

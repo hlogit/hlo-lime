@@ -1333,7 +1333,22 @@ public class CandidateView extends View implements View.OnClickListener {
 
     // paste text from system clipboard
     public void paste() { pasteText(getClipboardText()); }
-    public void pasteText(String t) { if (t != null && !t.isEmpty()) mService.commitText(t); }
+    public void pasteText(String t) {
+        if (t == null || t.isEmpty()) return;
+        // Lu V25.11: a tapped/pasted item renews its retention: move to
+        // front of history and refresh its timestamp.
+        try {
+            java.util.List<String> h = getClipboardHistory();
+            h.remove(t); h.add(0, t);
+            android.content.SharedPreferences.Editor e = getContext().getSharedPreferences("lu_clip",0).edit();
+            for (int i=0;i<Math.min(4,h.size());i++) {
+                e.putString("h"+i, h.get(i));
+                if (h.get(i).equals(t)) e.putLong("t"+i, System.currentTimeMillis());
+            }
+            e.apply();
+        } catch (Throwable ignored) {}
+        mService.commitText(t);
+    }
     public String getClipboardPreview() { String t=getClipboardText(); return t.length()>10?t.substring(0,10)+"…":t; }
     // Lu V1: recent 4 clipboard items, stored locally only
     public java.util.List<String> getClipboardHistory() {
@@ -1347,7 +1362,7 @@ public class CandidateView extends View implements View.OnClickListener {
         String cur=getClipboardText(); if(cur.isEmpty()||cur.length()>2000) return;
         java.util.List<String> h=getClipboardHistory();
         android.content.SharedPreferences.Editor e=getContext().getSharedPreferences("lu_clip",0).edit();
-        for(int i=0;i<Math.min(4,h.size());i++) e.putString("h"+i,h.get(i));
+        for(int i=0;i<Math.min(4,h.size());i++){ e.putString("h"+i,h.get(i)); if(i==0) e.putLong("t0",System.currentTimeMillis()); }
         e.apply();
     }
 

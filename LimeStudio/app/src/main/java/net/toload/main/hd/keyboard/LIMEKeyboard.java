@@ -204,10 +204,14 @@ public class LIMEKeyboard extends LIMEBaseKeyboard {
             if (shiftLocked) {
                 mShiftKey.on = true;
                 mShiftState = SHIFT_LOCKED;
-
+                // Lu V25.11.22: locked Shift shows \u5927.
+                mShiftKey.label = "\u5927";
+                mShiftKey.icon = null;
             } else {
                 mShiftKey.on = false;
                 mShiftState = SHIFT_ON;
+                mShiftKey.label = null;
+                mShiftKey.icon = mShiftKeyShiftedIcon;
             }
         }
     }
@@ -226,15 +230,22 @@ public class LIMEKeyboard extends LIMEBaseKeyboard {
                 shiftChanged = mShiftState != SHIFT_OFF;
                 mShiftState = SHIFT_OFF;
                 mShiftKey.on = false;
+                mShiftKey.label = null;
                 mShiftKey.icon = mShiftKeyIcon;
+            } else if (mShiftState == SHIFT_LOCKED) {
+                shiftChanged = true; // Lu V25.11.23: force redraw so label shows
+                // keep \u5927 label while locked.
+                mShiftKey.label = "\u5927";
+                mShiftKey.icon = null;
             } else {
                 if (mShiftState == SHIFT_OFF) {
                     shiftChanged = true;
                     mShiftState = SHIFT_ON;
                 }
+                mShiftKey.label = null;
                 mShiftKey.icon = mShiftKeyShiftedIcon;
             }
-            mShiftKey.icon.invalidateSelf();
+            if (mShiftKey.icon != null) mShiftKey.icon.invalidateSelf();
         } else {
             return super.setShifted(shiftState);
         }

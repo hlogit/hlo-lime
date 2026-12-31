@@ -17,8 +17,10 @@ public class VoicePermissionActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
         super.onRequestPermissionsResult(req, perms, res);
-        boolean ok = res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED;
-        CrashLog.write("MIC permission result granted=" + ok);
+        // V25.11.30: device may return null/empty arrays (request interrupted).
+        boolean empty = res == null || res.length == 0 || perms == null || perms.length == 0;
+        boolean ok = !empty && res[0] == PackageManager.PERMISSION_GRANTED;
+        CrashLog.write("MIC permission result granted=" + ok + " empty=" + empty);
         Toast.makeText(this, ok ? "麥克風已允許，再按一次麥克風開始說話"
                 : "沒有麥克風權限，無法語音輸入", Toast.LENGTH_LONG).show();
         finish();

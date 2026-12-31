@@ -31,7 +31,7 @@
     <LinearLayout
         android:id="@+id/candidate_bar"
         android:layout_width="fill_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="48dp"
         android:orientation="horizontal">
 
         <!-- The toolbar sits underneath; the candidate layer overlays it while

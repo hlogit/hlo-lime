@@ -13,32 +13,36 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 class QueryDispatcher {
     private val scope = CoroutineScope(SupervisorJob())
+    private val lock = Any()
 
     @Volatile
     private var queryJob: Job? = null
 
+    // V25.11.30: repeat cancel/destroy safe; destroy synced with service lifecycle
+    // (LIMEService.onDestroy). After destroy, launches are no-ops.
+    @Volatile
+    private var destroyed = false
+
     fun launchQuery(block: Runnable) = launchQuery(0L, block)
 
-    /**
-     * perf: optional [delayMs] debounce. Because each new keystroke calls cancel()
-     * before launching, a delayed job is cancelled (during its cancellable delay)
-     * when the next key arrives, so only the last keystroke of a burst hits the DB.
-     * delayMs == 0 preserves the original immediate behaviour.
-     */
     fun launchQuery(delayMs: Long, block: Runnable) {
-        queryJob?.cancel()
-        queryJob = scope.launch {
-            if (delayMs > 0) delay(delayMs)
-            runInterruptible(Dispatchers.IO) {
-                block.run()
+        synchronized(lock) {
+            if (destroyed) return
+            queryJob?.cancel()
+            queryJob = scope.launch {
+                if (delayMs > 0) delay(delayMs)
+                runInterruptible(Dispatchers.IO) {
+                    block.run()
+                }
             }
         }
     }
 
     val isActive: Boolean
-        get() = queryJob?.isActive == true
+        get() = !destroyed && queryJob?.isActive == true
 
     fun awaitCompletion(timeoutMs: Long) {
+        if (destroyed) return
         val job = queryJob ?: return
         if (!job.isActive) return
         runBlocking {
@@ -47,10 +51,19 @@ class QueryDispatcher {
     }
 
     fun cancel() {
-        queryJob?.cancel()
+        synchronized(lock) {
+            queryJob?.cancel()
+            queryJob = null
+        }
     }
 
     fun destroy() {
-        scope.cancel()
+        synchronized(lock) {
+            if (destroyed) return
+            destroyed = true
+            queryJob?.cancel()
+            queryJob = null
+            scope.cancel()
+        }
     }
 }

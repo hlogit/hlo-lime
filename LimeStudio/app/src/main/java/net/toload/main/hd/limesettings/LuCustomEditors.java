@@ -46,7 +46,8 @@ public final class LuCustomEditors {
     }
 
     /** Bottom-row long-press custom strings: one box per key z..m. */
-    public static void showBottomRowEditor(final Activity activity) {
+    public static void showBottomRowEditor(final Activity activity) { showBottomRowEditor(activity, null); }
+    public static void showBottomRowEditor(final Activity activity, final Runnable onSaved) {
         final Context ctx = activity.getApplicationContext();
         LinearLayout outer = new LinearLayout(ctx);
         outer.setOrientation(LinearLayout.VERTICAL);
@@ -90,6 +91,7 @@ public final class LuCustomEditors {
                         }
                         ed.apply();
                         Toast.makeText(ctx, "底排長按已儲存", Toast.LENGTH_SHORT).show();
+                        if (onSaved != null) onSaved.run();
                     }
                 })
                 .setNegativeButton("取消", null)
@@ -125,7 +127,8 @@ public final class LuCustomEditors {
     }
 
     /** Related strings: start/rest two-box rows, multiple groups. */
-    public static void showRelatedEditor(final Activity activity) {
+    public static void showRelatedEditor(final Activity activity) { showRelatedEditor(activity, null); }
+    public static void showRelatedEditor(final Activity activity, final Runnable onSaved) {
         final Context ctx = activity.getApplicationContext();
         final LinearLayout rows = new LinearLayout(ctx);
         rows.setOrientation(LinearLayout.VERTICAL);
@@ -180,6 +183,7 @@ public final class LuCustomEditors {
                         PreferenceManager.getDefaultSharedPreferences(ctx).edit()
                                 .putString("lu_related_chains", sb.toString()).apply();
                         Toast.makeText(ctx, "關聯字已儲存", Toast.LENGTH_SHORT).show();
+                        if (onSaved != null) onSaved.run();
                     }
                 })
                 .setNegativeButton("取消", null)

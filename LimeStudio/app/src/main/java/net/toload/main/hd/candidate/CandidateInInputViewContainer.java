@@ -140,6 +140,12 @@ public class CandidateInInputViewContainer extends LinearLayout implements View.
         mCandidateView.paste();
     }
 
+    public View luResendButton; // Lu V25.11.1: Resend in candidate row
+    public View luUndoButton; // Lu V25.11.3: Undo beside Resend
+    private Boolean luLastEmpty;
+    // Lu V25.11: recompute mic/paste visibility on demand (voice end).
+    public void refreshLuButtons() { requestLayout(); }
+
     @Override
     public void requestLayout() {
         if (DEBUG)
@@ -169,6 +175,14 @@ public class CandidateInInputViewContainer extends LinearLayout implements View.
                 if (showPasteButton) { mCandidateView.recordClipboard(); mPasteButton.setText(mCandidateView.getClipboardPreview()); }
             }
 
+            if (luLastEmpty == null || luLastEmpty != showVoiceInputButton) {
+                luLastEmpty = showVoiceInputButton;
+                CrashLog.write("LU candidate visibility empty=" + showVoiceInputButton
+                    + " expand=" + showExpandButton + " candW=" + availableWidth
+                    + " neededW=" + neededWidth + " h=" + getHeight());
+            }
+            if (luResendButton != null) luResendButton.setVisibility(showVoiceInputButton ? VISIBLE : GONE);
+            if (luUndoButton != null) luUndoButton.setVisibility(showVoiceInputButton ? VISIBLE : GONE);
             if (mButtonRightExpand != null) {
                 mButtonRightExpand.setVisibility((showVoiceInputButton || showExpandButton) ? VISIBLE : GONE);
             }

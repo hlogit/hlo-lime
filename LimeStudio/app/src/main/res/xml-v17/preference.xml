@@ -33,7 +33,7 @@
     <PreferenceCategory xmlns:android="http://schemas.android.com/apk/res/android"
         android:key="lu_custom"
         android:summary=""
-        android:title="HLO自訂">
+        android:title="HLO版自訂">
         <Preference
             android:key="lu_bottom_row"
             android:summary="@string/lu_bottom_row_summary"

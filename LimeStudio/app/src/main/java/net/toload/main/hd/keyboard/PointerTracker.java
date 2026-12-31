@@ -74,6 +74,9 @@ public class PointerTracker {
 
     // true if event is already translated to a key action (long press or mini-keyboard)
     private boolean mKeyAlreadyProcessed;
+    // Lu V25.11.13: t swipe fired during MOVE (landscape swipe-up exits
+    // keyboard -> ACTION_CANCEL, never reaches onUpEvent).
+    private boolean mLuSwipeFired;
 
     // true if this pointer is repeatable key
     private boolean mIsRepeatableKey;
@@ -301,6 +304,7 @@ public class PointerTracker {
         int keyIndex = mKeyState.onDownKey(x, y, eventTime);
         mKeyboardLayoutHasBeenChanged = false;
         mKeyAlreadyProcessed = false;
+        mLuSwipeFired = false;
         mIsRepeatableKey = false;
         mIsInSlidingKeyInput = false;
         checkMultiTap(eventTime, keyIndex);
@@ -327,6 +331,33 @@ public class PointerTracker {
         showKeyPreviewAndUpdateKey(keyIndex);
     }
 
+    // Lu V25.11.13: fire t swipe as soon as threshold crossed during
+    // MOVE. In landscape the keyboard is scaleY-compressed and a
+    // swipe-up quickly leaves the IME window: the app scrolls and the
+    // gesture ends as ACTION_CANCEL, so onUpEvent swipe detection
+    // never ran (swipe-down stayed inside and worked). Returns true
+    // when fired (or already fired).
+    private boolean luMaybeFireTSwipe(int x, int y, String where) {
+        if (mLuSwipeFired) return true;
+        if (mSkinSwipeHandler == null) return false;
+        int startX = mKeyState.getStartX();
+        int startY = mKeyState.getStartY();
+        int dx = x - startX, dy = y - startY;
+        Key downKey = getKey(mKeyDetector.getKeyIndexAndNearbyCodes(startX, startY, null));
+        if (downKey == null || downKey.height <= 0 || downKey.codes == null
+                || downKey.codes.length == 0
+                || (downKey.codes[0] != 't' && downKey.codes[0] != 'T'
+                    && downKey.codes[0] != LIMEBaseKeyboard.KEYCODE_SHIFT)) return false;
+        if (Math.abs(dy) > downKey.height / 3 && Math.abs(dy) >= Math.abs(dx)) {
+            net.toload.main.hd.CrashLog.write("LU t-swipe lock dx=" + dx + " dy=" + dy
+                    + " up=" + (dy < 0) + " where=" + where);
+            mLuSwipeFired = mSkinSwipeHandler.onKeySwipe(downKey, dy < 0);
+            if (mLuSwipeFired) mKeyAlreadyProcessed = true;
+            return mLuSwipeFired;
+        }
+        return false;
+    }
+
     public void onMoveEvent(int x, int y, long eventTime) {
         if (DEBUG)
             Log.i(TAG,"onMoveEvent(): x = "+ x + ", y="+ y);
@@ -334,6 +365,7 @@ public class PointerTracker {
             debugLog("onMoveEvent:", x, y);
         if (mKeyAlreadyProcessed)
             return;
+        if (luMaybeFireTSwipe(x, y, "move")) return;
         final KeyState keyState = mKeyState;
         int keyIndex = keyState.onMoveKey(x, y);
         final Key oldKey = getKey(keyState.getKeyIndex());
@@ -414,16 +446,35 @@ public class PointerTracker {
 
         // Skin per-key swipe: vertical travel from the key touched at down.
         boolean skinSwipeHandled = false;
-        if (!mIsRepeatableKey && mSkinSwipeHandler != null) {
+        if (mSkinSwipeHandler != null) { // Lu V25.11: also delete key (repeatable) for undo/redo swipe
             int startX = mKeyState.getStartX();
             int startY = mKeyState.getStartY();
             int dx = x - startX;
             int dy = y - startY;
             Key downKey = getKey(mKeyDetector.getKeyIndexAndNearbyCodes(startX, startY, null));
-            if (downKey != null && downKey.height > 0
-                    && Math.abs(dy) > downKey.height / 2
-                    && Math.abs(dy) > Math.abs(dx) * 2) {
-                skinSwipeHandled = mSkinSwipeHandler.onKeySwipe(downKey, dy < 0);
+            if (downKey != null && downKey.height > 0) {
+                // Lu V25.11.9: t swipe-up often drifts diagonally into the
+                // 6 key (top-right of t) and output '6' instead of the date.
+                // Lock the gesture to the key touched at down: for t, a
+                // mostly-vertical move (|dy| >= |dx|) past 1/3 key height
+                // counts as t swipe regardless of which key the finger ends
+                // on. Other swipe keys: ratio relaxed 2.0 -> 1.5.
+                boolean isT = downKey.codes != null && downKey.codes.length > 0
+                        && (downKey.codes[0] == 't' || downKey.codes[0] == 'T'
+                            || downKey.codes[0] == LIMEBaseKeyboard.KEYCODE_SHIFT);
+                boolean vertical = isT
+                        ? Math.abs(dy) > downKey.height / 3 && Math.abs(dy) >= Math.abs(dx)
+                        : Math.abs(dy) > downKey.height / 2
+                                && Math.abs(dy) * 2 > Math.abs(dx) * 3;
+                if (vertical) {
+                    if (isT) net.toload.main.hd.CrashLog.write(
+                            "LU t-swipe lock dx=" + dx + " dy=" + dy
+                            + " up=" + (dy < 0));
+                    skinSwipeHandled = mSkinSwipeHandler.onKeySwipe(downKey, dy < 0);
+                } else if (isT && Math.abs(dy) > downKey.height / 3) {
+                    net.toload.main.hd.CrashLog.write(
+                            "LU t-swipe reject dx=" + dx + " dy=" + dy);
+                }
             }
         }
 
@@ -443,6 +494,8 @@ public class PointerTracker {
     }
 
     public void onCancelEvent(int x, int y, long eventTime) {
+        // Lu V25.11.13: landscape t swipe-up may end as CANCEL.
+        if (!mKeyAlreadyProcessed) luMaybeFireTSwipe(x, y, "cancel");
         if (DEBUG)
             Log.i(TAG,"onCancelEvent(): x = "+ x + ", y="+ y);
         if (DEBUG_MOVE)

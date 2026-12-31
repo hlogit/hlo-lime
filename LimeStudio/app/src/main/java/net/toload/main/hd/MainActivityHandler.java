@@ -25,6 +25,7 @@
 package net.toload.main.hd;
 
 import android.os.Handler;
+import java.lang.ref.WeakReference;
 import android.os.Message;
 
 /**
@@ -32,22 +33,25 @@ import android.os.Message;
  */
 public class MainActivityHandler extends Handler {
 
-    private MainActivity activity = null;
+    // V25.11.30: WeakReference so queued messages cannot leak the Activity.
+    private final WeakReference<MainActivity> activityRef;
 
     public MainActivityHandler(MainActivity activity) {
-        this.activity = activity;
+        this.activityRef = new WeakReference<>(activity);
     }
 
     @Override
     public void handleMessage(Message msg) {
 
+        MainActivity activity = activityRef.get();
+        if (activity == null) return; // dead-letter: Activity already gone
         String action = msg.getData().getString("action");
         String type = msg.getData().getString("type");
 
         if(action != null && action.equalsIgnoreCase("progress")){
             if(type != null){
                 if(type.equalsIgnoreCase("show")){
-                    activity.showProgress();;
+                    activity.showProgress();
                 }else if(type.equalsIgnoreCase("cancel")){
                     activity.cancelProgress();
                 }else if(type.equalsIgnoreCase("update")){
@@ -76,6 +80,9 @@ public class MainActivityHandler extends Handler {
             activity.shareTo(filepath, Lime.SHARE_TYPE_TXT);
         }else if(action != null && action.equalsIgnoreCase("initialpreference")){
             activity.initialDefaultPreference();
+        }else{
+            // dead-letter branch: unknown/null action, log and drop.
+            CrashLog.write("LU handler dead-letter action=" + action + " type=" + type);
         }
     }
 
