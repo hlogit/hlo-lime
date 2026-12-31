@@ -342,7 +342,7 @@ public class SetupImFragment extends Fragment {
         int pad = (int)(16 * getResources().getDisplayMetrics().density);
         box.setPadding(pad, pad, pad, pad);
         TextView about = new TextView(getActivity());
-        about.setText("HLO\u7248\u840a\u59c6\u8f38\u5165\u6cd5 HLO V25.11.30\n"
+        about.setText("HLO\u7248\u840a\u59c6\u8f38\u5165\u6cd5 HLO V25.11.31\n"
             + "\u4f5c\u8005\uff1aHLO\n"
             + "\u4e0a\u6e38\uff1aSweet LIME (plateaukao/sweetlime)\n"
             + "\u6388\u6b0a\uff1aGPL\n"
@@ -521,14 +521,7 @@ public class SetupImFragment extends Fragment {
                     btnSetupImPhonetic.setTypeface(null, Typeface.BOLD);
                 }
 
-                btnSetupImPhonetic.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        FragmentTransaction ft = getFragmentManager().beginTransaction();
-                        SetupImLoadDialog dialog = SetupImLoadDialog.newInstance(Lime.DB_TABLE_PHONETIC, handler);
-                        dialog.show(ft, "loadimdialog");
-                    }
-                });
+                btnSetupImPhonetic.setOnClickListener(v -> luEnableBundledPhonetic());
 
 
             } catch (Exception e) {
@@ -536,6 +529,50 @@ public class SetupImFragment extends Fragment {
             }
         }
 
+    }
+
+
+    // Lu V25.11.31: bundled zhuyin (Unicode Unihan kMandarin), one-tap enable,
+    // no dead-download/cloud download. Extra keys/candidate row unchanged:
+    // phonetic keyboard layout lime_phonetic already in keyboard table.
+    private void luEnableBundledPhonetic() {
+        new Thread(() -> {
+            int n = 0;
+            try {
+                if (datasource.countMapping(Lime.DB_TABLE_PHONETIC) == 0) {
+                    java.io.BufferedReader br = new java.io.BufferedReader(
+                        new java.io.InputStreamReader(getResources()
+                            .openRawResource(R.raw.phonetic_uni), "UTF-8"));
+                    String line; StringBuilder sql = new StringBuilder();
+                    datasource.execSQL("BEGIN TRANSACTION");
+                    while ((line = br.readLine()) != null) {
+                        if (line.startsWith("#") || line.trim().isEmpty()) continue;
+                        String[] f = line.split("\t");
+                        if (f.length < 3) continue;
+                        String code = f[0], word = f[1].replace("'", "''");
+                        String noTone = code.replaceAll("[ 3467]", "");
+                        sql.append("INSERT INTO phonetic(code,code3r,word,score,basescore) VALUES('")
+                           .append(code).append("','").append(noTone).append("','")
+                           .append(word).append("',").append(f[2]).append(",").append(f[2]).append(");");
+                        if (++n % 500 == 0) { datasource.execSQL(sql.toString()); sql.setLength(0); }
+                    }
+                    if (sql.length() > 0) datasource.execSQL(sql.toString());
+                    datasource.execSQL("COMMIT");
+                    br.close();
+                }
+                datasource.setIMKeyboard(Lime.DB_TABLE_PHONETIC, "注音輸入法鍵盤", "phonetic");
+                net.toload.main.hd.CrashLog.write("LU phonetic bundled enabled rows=" + n
+                    + " total=" + datasource.countMapping(Lime.DB_TABLE_PHONETIC));
+                if (getActivity() != null) getActivity().runOnUiThread(() -> {
+                    android.widget.Toast.makeText(getActivity(),
+                        "注音已啟用（內建字根表）", android.widget.Toast.LENGTH_LONG).show();
+                    initialbutton();
+                });
+            } catch (Exception e) {
+                try { datasource.execSQL("ROLLBACK"); } catch (Exception ignored) {}
+                net.toload.main.hd.CrashLog.write("LU phonetic bundled exception " + e);
+            }
+        }).start();
     }
 
     public void showAlertDialog(final String action, final String type, String message) {

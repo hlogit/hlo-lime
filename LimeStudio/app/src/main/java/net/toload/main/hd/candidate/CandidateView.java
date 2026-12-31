@@ -1280,18 +1280,43 @@ public class CandidateView extends View implements View.OnClickListener {
     // bubble stayed on top covering candidates. Toggle it here, where
     // mCount actually changes: hide while candidates show (like Gboard),
     // show again when empty and clipboard has text.
+    private Boolean luLastButtonsEmpty;
     private void updatePasteButtonVisibility() {
         if (getId() != R.id.candidatesView) return;
+        // Lu V25.11.31: Resend/Undo/clipboard/mic are overlay buttons.
+        // Hiding them by relying on the candidate layer covering them
+        // failed on narrower screens (Pixel 6a: candW=970 of 1080, the
+        // buttons floated over candidates). Container.requestLayout()
+        // does not run when candidates arrive, so toggle visibility
+        // explicitly here, where mCount actually changes: GONE while
+        // composing/candidates show (any width/side/orientation),
+        // back when candidates are empty.
+        final boolean empty = mCount == 0;
         post(() -> {
             View root = getRootView();
             if (root == null) return;
             View paste = root.findViewById(R.id.candidate_paste);
-            if (paste == null) return;
-            boolean show = mCount == 0 && !isClipboardEmpty();
-            paste.setVisibility(show ? VISIBLE : GONE);
-            if (show && paste instanceof android.widget.Button) {
-                recordClipboard();
-                ((android.widget.Button) paste).setText(getClipboardPreview());
+            boolean showPaste = empty && !isClipboardEmpty();
+            if (paste != null) {
+                paste.setVisibility(showPaste ? VISIBLE : GONE);
+                if (showPaste && paste instanceof android.widget.Button) {
+                    recordClipboard();
+                    ((android.widget.Button) paste).setText(getClipboardPreview());
+                }
+            }
+            View resend = root.findViewWithTag("lu_resend");
+            if (resend != null) resend.setVisibility(empty ? VISIBLE : GONE);
+            View undo = root.findViewWithTag("lu_undo");
+            if (undo != null) undo.setVisibility(empty ? VISIBLE : GONE);
+            View mic = root.findViewById(R.id.candidate_right_parent);
+            if (mic != null) mic.setVisibility(empty ? VISIBLE : GONE);
+            if (luLastButtonsEmpty == null || luLastButtonsEmpty != empty) {
+                luLastButtonsEmpty = empty;
+                CrashLog.write("LU candidate buttons empty=" + empty
+                    + " resend=" + (resend == null ? "null" : resend.getVisibility())
+                    + " undo=" + (undo == null ? "null" : undo.getVisibility())
+                    + " paste=" + (paste == null ? "null" : paste.getVisibility())
+                    + " mic=" + (mic == null ? "null" : mic.getVisibility()));
             }
         });
     }

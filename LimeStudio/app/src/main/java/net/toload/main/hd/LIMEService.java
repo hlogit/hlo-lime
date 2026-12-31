@@ -3918,7 +3918,7 @@ public class LIMEService extends InputMethodService implements
             box.setBackground(bg);
             android.widget.TextView tv = new android.widget.TextView(this);
             tv.setTextColor(0xFFF0F0F0); tv.setTextSize(15);
-            tv.setText("HLO\u7248\u840a\u59c6\u8f38\u5165\u6cd5 HLO V25.11.30\n"
+            tv.setText("HLO\u7248\u840a\u59c6\u8f38\u5165\u6cd5 HLO V25.11.31\n"
                 + "\u4f5c\u8005\uff1aHLO\n"
                 + "\u4e0a\u6e38\uff1aSweet LIME (plateaukao/sweetlime)\n"
                 + "\u6388\u6b0a\uff1aGPL\n"
@@ -4023,7 +4023,7 @@ public class LIMEService extends InputMethodService implements
             if (mLuUndoBtn != null && mLuUndoBtn.getParent() instanceof android.view.ViewGroup)
                 ((android.view.ViewGroup) mLuUndoBtn.getParent()).removeView(mLuUndoBtn);
             mLuResendBtn = new android.widget.Button(mThemeContext != null ? mThemeContext : this);
-            mLuResendBtn.setText("Resend"); mLuResendBtn.setAllCaps(false);
+            mLuResendBtn.setTag("lu_resend"); mLuResendBtn.setText("Resend"); mLuResendBtn.setAllCaps(false);
             mLuResendBtn.setTextColor(0xFFF0F0F0); mLuResendBtn.setTextSize(14);
             android.graphics.drawable.GradientDrawable rbg = new android.graphics.drawable.GradientDrawable();
             rbg.setColor(0xFF3A3230); rbg.setCornerRadius(999f); rbg.setStroke(1, 0xFF6B5D58);
@@ -4044,7 +4044,7 @@ public class LIMEService extends InputMethodService implements
                 mLuResendBtn.setLayoutParams(rlp);
                 frame.addView(mLuResendBtn);
                 mLuUndoBtn = new android.widget.Button(mThemeContext != null ? mThemeContext : this);
-                mLuUndoBtn.setText("Undo"); mLuUndoBtn.setAllCaps(false);
+                mLuUndoBtn.setTag("lu_undo"); mLuUndoBtn.setText("Undo"); mLuUndoBtn.setAllCaps(false);
                 mLuUndoBtn.setTextColor(0xFFF0F0F0); mLuUndoBtn.setTextSize(14);
                 android.graphics.drawable.GradientDrawable ubg = new android.graphics.drawable.GradientDrawable();
                 ubg.setColor(0xFF3A3230); ubg.setCornerRadius(999f); ubg.setStroke(1, 0xFF6B5D58);
@@ -4206,7 +4206,7 @@ public class LIMEService extends InputMethodService implements
                     android.widget.LinearLayout emptyHalf = new android.widget.LinearLayout(this);
                     emptyHalf.setOrientation(android.widget.LinearLayout.VERTICAL);
                     android.widget.TextView ver = new android.widget.TextView(this);
-                    ver.setText("HLO V25.11.30");
+                    ver.setText("HLO V25.11.31");
                     ver.setTextColor(0xFFE8E8E8); ver.setTextSize(13); ver.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
                     ver.setSingleLine(true);
                     int vp = (int)(6*density);
@@ -4248,7 +4248,7 @@ public class LIMEService extends InputMethodService implements
                 }
                 if (firstRow) {
                     final android.view.View fv = spacer;
-                    fv.post(() -> CrashLog.write("LU version view text=HLO V25.11.30"
+                    fv.post(() -> CrashLog.write("LU version view text=HLO V25.11.31"
                         + " left=" + fv.getLeft() + " top=" + fv.getTop()
                         + " w=" + fv.getWidth() + " h=" + fv.getHeight()
                         + " vis=" + fv.getVisibility() + " side=" + luExtraSide()));

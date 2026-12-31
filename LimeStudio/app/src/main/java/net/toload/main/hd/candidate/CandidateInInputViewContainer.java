@@ -184,7 +184,8 @@ public class CandidateInInputViewContainer extends LinearLayout implements View.
             if (luResendButton != null) luResendButton.setVisibility(showVoiceInputButton ? VISIBLE : GONE);
             if (luUndoButton != null) luUndoButton.setVisibility(showVoiceInputButton ? VISIBLE : GONE);
             if (mButtonRightExpand != null) {
-                mButtonRightExpand.setVisibility((showVoiceInputButton || showExpandButton) ? VISIBLE : GONE);
+                // Lu V25.11.31: mic GONE while candidates show, not covered.
+                mButtonRightExpand.setVisibility(showVoiceInputButton ? VISIBLE : GONE);
             }
         }
         super.requestLayout();

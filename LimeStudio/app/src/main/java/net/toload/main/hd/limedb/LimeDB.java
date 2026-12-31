@@ -4183,7 +4183,44 @@ public class LimeDB extends LimeSQLiteOpenHelper {
         } catch (Exception ignored) {
         }
 
+        // Lu V25.11.31: English spelling suggestion (tap to replace, no
+        // autocorrect): edit-distance candidates from dictionary when
+        // prefix suggestions are few. Enter still sends as typed.
+        try {
+            if (word != null && word.length() >= 3 && result.size() < 5) {
+                java.util.List<String[]> cand = new java.util.ArrayList<>();
+                Cursor c2 = db.rawQuery("SELECT word FROM dictionary WHERE length(word) BETWEEN "
+                    + (word.length()-2) + " AND " + (word.length()+2), null);
+                if (c2 != null) {
+                    while (c2.moveToNext()) {
+                        String w = c2.getString(0);
+                        if (w == null || w.equalsIgnoreCase(word) || result.contains(w)) continue;
+                        int d = luEditDistance(word.toLowerCase(), w.toLowerCase());
+                        if (d <= 2) cand.add(new String[]{String.valueOf(d), w});
+                    }
+                    c2.close();
+                }
+                cand.sort((a,b) -> a[0].compareTo(b[0]));
+                for (String[] e : cand) { if (result.size() >= 8) break; result.add(e[1]); }
+                net.toload.main.hd.CrashLog.write("LU english spelling suggestion word="
+                    + word + " extra=" + cand.size());
+            }
+        } catch (Exception ignored) {}
         return result;
+    }
+
+    static int luEditDistance(String a, String b) {
+        int[] prev = new int[b.length()+1];
+        for (int j = 0; j <= b.length(); j++) prev[j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            int[] cur = new int[b.length()+1]; cur[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int cost = a.charAt(i-1) == b.charAt(j-1) ? 0 : 1;
+                cur[j] = Math.min(Math.min(cur[j-1]+1, prev[j]+1), prev[j-1]+cost);
+            }
+            prev = cur;
+        }
+        return prev[b.length()];
     }
 
     public List<Mapping> emojiConvert(String source, int emoji) {

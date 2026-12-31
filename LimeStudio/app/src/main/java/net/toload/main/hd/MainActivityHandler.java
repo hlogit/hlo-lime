@@ -33,7 +33,7 @@ import android.os.Message;
  */
 public class MainActivityHandler extends Handler {
 
-    // V25.11.30: WeakReference so queued messages cannot leak the Activity.
+    // V25.11.31: WeakReference so queued messages cannot leak the Activity.
     private final WeakReference<MainActivity> activityRef;
 
     public MainActivityHandler(MainActivity activity) {

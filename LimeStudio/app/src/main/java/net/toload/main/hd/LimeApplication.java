@@ -5,7 +5,7 @@ import android.content.Context;
 import android.os.Build;
 
 public class LimeApplication extends Application {
-    // V25.11.30: early init must never crash the app; guard every CrashLog call.
+    // V25.11.31: early init must never crash the app; guard every CrashLog call.
     private static void safeCrashLog(Runnable r) {
         try { r.run(); } catch (Throwable ignored) {}
     }

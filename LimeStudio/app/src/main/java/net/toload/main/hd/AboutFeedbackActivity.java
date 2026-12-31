@@ -29,7 +29,7 @@ public class AboutFeedbackActivity extends Activity {
         title.setTextSize(20);
         box.addView(title);
         TextView about = new TextView(this);
-        about.setText("HLO\u7248\u840a\u59c6\u8f38\u5165\u6cd5 HLO V25.11.30\n"
+        about.setText("HLO\u7248\u840a\u59c6\u8f38\u5165\u6cd5 HLO V25.11.31\n"
             + "\u4f5c\u8005\uff1aHLO\n"
             + "\u4e0a\u6e38\uff1aSweet LIME (plateaukao/sweetlime)\n"
             + "\u6388\u6b0a\uff1aGPL\n"
