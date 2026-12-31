@@ -342,7 +342,7 @@ public class SetupImFragment extends Fragment {
         int pad = (int)(16 * getResources().getDisplayMetrics().density);
         box.setPadding(pad, pad, pad, pad);
         TextView about = new TextView(getActivity());
-        about.setText("HLO\u7248\u840a\u59c6\u8f38\u5165\u6cd5 HLO V25.11.31\n"
+        about.setText("HLO\u7248\u840a\u59c6\u8f38\u5165\u6cd5 HLO V25.11.32\n"
             + "\u4f5c\u8005\uff1aHLO\n"
             + "\u4e0a\u6e38\uff1aSweet LIME (plateaukao/sweetlime)\n"
             + "\u6388\u6b0a\uff1aGPL\n"
@@ -358,9 +358,9 @@ public class SetupImFragment extends Fragment {
         reminder.setPadding(0, pad / 2, 0, 0);
         box.addView(reminder);
         final AlertDialog dialog = new AlertDialog.Builder(getActivity())
-            .setTitle("\u95dc\u65bc / \u56de\u994b")
+            .setTitle("\u95dc\u65bc / \u63d0\u610f\u898b\u4ea4\u6d41")
             .setView(box)
-            .setPositiveButton("\u9001\u51fa\u56de\u994b", null)
+            .setPositiveButton("\u9001\u51fa\u610f\u898b", null)
             .setNegativeButton("\u53d6\u6d88", null)
             .create();
         dialog.setOnShowListener(dlg -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
@@ -377,7 +377,7 @@ public class SetupImFragment extends Fragment {
                     + "\u60f3\u5728 Threads \u4ea4\u6d41\uff0c\u53ef\u4ee5\u627e @neil.lo\uff0c"
                     + "\u628a\u525b\u525b\u8907\u88fd\u7684\u6587\u5b57\u8cbc\u4e0a\u53bb\u3002";
                 if (LU_FEEDBACK_FORM_URL_HOME.isEmpty()) {
-                    note += "\n(\u56de\u994b\u8868\u55ae\u5c1a\u672a\u8a2d\u5b9a)";
+                    note += "\n(\u610f\u898b\u8868\u55ae\u5c1a\u672a\u8a2d\u5b9a)";
                 } else {
                     startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(LU_FEEDBACK_FORM_URL_HOME)));
                 }

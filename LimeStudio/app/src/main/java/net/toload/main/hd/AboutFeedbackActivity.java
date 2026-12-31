@@ -25,11 +25,11 @@ public class AboutFeedbackActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(pad, pad, pad, pad);
         TextView title = new TextView(this);
-        title.setText("\u95dc\u65bc / \u56de\u994b");
+        title.setText("\u95dc\u65bc / \u63d0\u610f\u898b\u4ea4\u6d41");
         title.setTextSize(20);
         box.addView(title);
         TextView about = new TextView(this);
-        about.setText("HLO\u7248\u840a\u59c6\u8f38\u5165\u6cd5 HLO V25.11.31\n"
+        about.setText("HLO\u7248\u840a\u59c6\u8f38\u5165\u6cd5 HLO V25.11.32\n"
             + "\u4f5c\u8005\uff1aHLO\n"
             + "\u4e0a\u6e38\uff1aSweet LIME (plateaukao/sweetlime)\n"
             + "\u6388\u6b0a\uff1aGPL\n"
@@ -47,7 +47,7 @@ public class AboutFeedbackActivity extends Activity {
         cancel.setText("\u53d6\u6d88");
         cancel.setOnClickListener(v -> finish());
         Button send = new Button(this);
-        send.setText("\u9001\u51fa\u56de\u994b");
+        send.setText("\u9001\u51fa\u610f\u898b");
         // Lu V25.11.27: after send, copy feedback to clipboard and remind
         // Threads account neil.lo so user can paste it there later.
         // Never auto-jump to Threads (would leave the app being typed in).
@@ -67,7 +67,7 @@ public class AboutFeedbackActivity extends Activity {
                 + "\u628a\u525b\u525b\u8907\u88fd\u7684\u6587\u5b57\u8cbc\u4e0a\u53bb\u3002";
             if (LU_FEEDBACK_FORM_URL.isEmpty()) {
                 CrashLog.write("LU feedback form URL unset len=" + text.length());
-                note += "\n(\u56de\u994b\u8868\u55ae\u5c1a\u672a\u8a2d\u5b9a)";
+                note += "\n(\u610f\u898b\u8868\u55ae\u5c1a\u672a\u8a2d\u5b9a)";
             } else {
                 CrashLog.write("LU feedback send len=" + text.length());
                 try {

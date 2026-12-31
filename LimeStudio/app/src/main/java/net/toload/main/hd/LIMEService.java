@@ -3918,13 +3918,13 @@ public class LIMEService extends InputMethodService implements
             box.setBackground(bg);
             android.widget.TextView tv = new android.widget.TextView(this);
             tv.setTextColor(0xFFF0F0F0); tv.setTextSize(15);
-            tv.setText("HLO\u7248\u840a\u59c6\u8f38\u5165\u6cd5 HLO V25.11.31\n"
+            tv.setText("HLO\u7248\u840a\u59c6\u8f38\u5165\u6cd5 HLO V25.11.32\n"
                 + "\u4f5c\u8005\uff1aHLO\n"
                 + "\u4e0a\u6e38\uff1aSweet LIME (plateaukao/sweetlime)\n"
                 + "\u6388\u6b0a\uff1aGPL\n"
                 + "Threads\uff1a@neil.lo\n\n"
-                + "\u8981\u56de\u994b\u6539\u9032\u5efa\u8b70\uff0c\u8acb\u6253\u958b\u8f38\u5165\u6cd5 App\uff0c"
-                + "\u5728\u9996\u9801\u6309\u300c\u95dc\u65bc / \u56de\u994b\u300d\u9032\u5165\u56de\u994b\u6d41\u7a0b\u3002");
+                + "\u8981\u63d0\u610f\u898b\u4ea4\u6d41\uff0c\u8acb\u6253\u958b\u8f38\u5165\u6cd5 App\uff0c"
+                + "\u5728\u9996\u9801\u6309\u300c\u95dc\u65bc / \u63d0\u610f\u898b\u4ea4\u6d41\u300d\u3002");
             box.addView(tv);
             android.widget.Button close = new android.widget.Button(this);
             close.setText("\u95dc\u9589"); close.setAllCaps(false);
@@ -4206,7 +4206,7 @@ public class LIMEService extends InputMethodService implements
                     android.widget.LinearLayout emptyHalf = new android.widget.LinearLayout(this);
                     emptyHalf.setOrientation(android.widget.LinearLayout.VERTICAL);
                     android.widget.TextView ver = new android.widget.TextView(this);
-                    ver.setText("HLO V25.11.31");
+                    ver.setText("HLO V25.11.32");
                     ver.setTextColor(0xFFE8E8E8); ver.setTextSize(13); ver.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
                     ver.setSingleLine(true);
                     int vp = (int)(6*density);
@@ -4229,7 +4229,7 @@ public class LIMEService extends InputMethodService implements
                     elp.setMargins((int)(4*density),0,(int)(4*density),(int)(2*density));
                     btnRow.addView(emojiBtn, elp);
                     android.widget.Button aboutBtn = new android.widget.Button(this);
-                    aboutBtn.setText("\u95dc\u65bc/\u56de\u994b"); aboutBtn.setAllCaps(false);
+                    aboutBtn.setText("\u95dc\u65bc/\u4ea4\u6d41"); aboutBtn.setAllCaps(false);
                     aboutBtn.setTextColor(0xFFF0F0F0); aboutBtn.setTextSize(13);
                     aboutBtn.setSingleLine(true);
                     aboutBtn.setMinWidth(0); aboutBtn.setMinHeight(0);
@@ -4248,7 +4248,7 @@ public class LIMEService extends InputMethodService implements
                 }
                 if (firstRow) {
                     final android.view.View fv = spacer;
-                    fv.post(() -> CrashLog.write("LU version view text=HLO V25.11.31"
+                    fv.post(() -> CrashLog.write("LU version view text=HLO V25.11.32"
                         + " left=" + fv.getLeft() + " top=" + fv.getTop()
                         + " w=" + fv.getWidth() + " h=" + fv.getHeight()
                         + " vis=" + fv.getVisibility() + " side=" + luExtraSide()));

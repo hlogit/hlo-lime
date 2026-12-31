@@ -108,7 +108,7 @@
     <Button
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="關於 / 回饋"
+        android:text="關於 / 提意見交流"
         android:id="@+id/btnLuAboutFeedback"
         android:layout_marginLeft="10dp"
         android:layout_marginRight="10dp"
